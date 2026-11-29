@@ -100,6 +100,8 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
 
   const editor = useEditor({
     immediatelyRender: false,
+    // Rafraîchit la barre d'outils (gras actif, lien sous le curseur…) à chaque modification.
+    shouldRerenderOnTransaction: true,
     editable: false,
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -110,6 +112,19 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
     ],
     editorProps: {
       attributes: { class: "prose", "aria-label": "Contenu de la note" },
+      // Liens : Ctrl/Cmd + clic pour ouvrir pendant l'édition (un clic simple place le curseur),
+      // clic simple si la note n'est pas modifiable.
+      handleClick: (view, _pos, event) => {
+        const link = (event.target as HTMLElement | null)?.closest("a");
+        const href = link?.getAttribute("href");
+        if (!href) return false;
+        if (event.ctrlKey || event.metaKey || !view.editable) {
+          event.preventDefault();
+          window.open(href, "_blank", "noopener,noreferrer");
+          return true;
+        }
+        return false;
+      },
       handlePaste: (_view, event) => {
         const imgs = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
         if (!imgs.length) return false;
@@ -334,13 +349,24 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
               {tb("quote", "Citation", () => editor.chain().focus().toggleBlockquote().run(), editor.isActive("blockquote"))}
               {tb("code", "Bloc de code", () => editor.chain().focus().toggleCodeBlock().run(), editor.isActive("codeBlock"))}
               <span className="sep" />
-              {tb("link", "Lien", () => {
+              {tb("link", "Lien (Ctrl + clic sur un lien pour l'ouvrir)", () => {
                 const prev = editor.getAttributes("link").href as string | undefined;
                 const url = window.prompt("Adresse du lien", prev ?? "https://");
                 if (url === null) return;
                 if (url === "") editor.chain().focus().unsetLink().run();
                 else editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
               }, editor.isActive("link"))}
+              {editor.isActive("link") && (
+                <button
+                  type="button"
+                  className="on"
+                  style={{ paddingInline: 10, gap: 6, fontSize: 13 }}
+                  onClick={() => window.open(editor.getAttributes("link").href as string, "_blank", "noopener,noreferrer")}
+                  title="Ouvrir le lien dans un nouvel onglet"
+                >
+                  Ouvrir le lien ↗
+                </button>
+              )}
               <button type="button" onClick={() => imageInput.current?.click()} aria-label="Image" title="Image"><Icon name="image" /></button>
               <button type="button" onClick={() => fileInput.current?.click()} aria-label="Pièce jointe (25 Mo max)" title="Pièce jointe (25 Mo max)"><Icon name="attach" /></button>
             </div>

@@ -241,7 +241,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .prose code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
 .prose pre code { background: none; padding: 0; }
 .prose img { max-width: 100%; border-radius: 10px; }
-.prose a { color: var(--accent-text); }
+.prose a { color: var(--accent-text); cursor: text; }
+.prose a:hover { text-decoration-thickness: 2px; }
+.prose[contenteditable="false"] a { cursor: pointer; }
 .prose ul[data-type="taskList"] { list-style: none; padding-left: 2px; }
 .prose ul[data-type="taskList"] li { display: flex; gap: 10px; align-items: flex-start; }
 .prose ul[data-type="taskList"] li > label { margin-top: 4px; }
