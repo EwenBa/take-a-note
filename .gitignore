@@ -7,7 +7,8 @@ coverage/
 next-env.d.ts
 
 # Données locales (ne jamais committer)
-data/
+/data/
+server/data/
 *.db
 *.db-journal
 .env
