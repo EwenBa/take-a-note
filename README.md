@@ -41,19 +41,27 @@ Le détail complet est dans le [cahier des charges](docs/cahier-des-charges.md) 
 
 ## Installation sur TrueNAS SCALE
 
-> Disponible à partir du jalon 1. Les étapes définitives seront complétées au fil du développement.
-
 1. Créer un jeton GitHub **en lecture seule** (`read:packages`) et se connecter au registre :
-   `docker login ghcr.io -u EwenBa`
-2. Copier `docker-compose.yml` sur le TrueNAS et adapter le chemin du volume `/data`.
-3. `docker compose up -d`
-4. Ouvrir `http://<ip-du-truenas>:3000` : le **premier compte créé devient l'admin**.
-5. Installer l'APK depuis le serveur (lien dans l'interface web).
+   `docker login ghcr.io -u EwenBa` (mot de passe = le jeton)
+2. Copier [`docker-compose.yml`](docker-compose.yml) sur le TrueNAS et adapter le chemin du volume `./data`.
+3. `docker compose up -d` — Watchtower mettra ensuite l'image à jour **chaque nuit à 4 h**.
+4. Ouvrir `http://192.168.1.20:3000` : le **premier compte créé devient l'admin** (non supprimable).
+5. Créer les comptes des proches dans **Administration**.
+6. Sur le téléphone : **Réglages → Appli Android → Télécharger l'APK**, l'installer, puis se connecter.
+
+> L'image n'est publiée sur GHCR qu'à partir de `main`. Sur `test`, la CI la construit sans la publier ;
+> l'APK de test se télécharge dans les artefacts du workflow **CI** (onglet Actions).
+
+## Données & sauvegarde
+
+Tout est dans le volume `/data` : `notes.db` (SQLite) et `uploads/` (images et pièces jointes).
+Sauvegarder ce dossier suffit (pas de sauvegarde automatique pour l'instant, cf. cahier des charges).
 
 ## Développement
 
 - Les features sont développées sur la branche **`test`**, puis fusionnées dans `main`.
-- Serveur : voir [`server/README.md`](server/README.md).
+- Serveur : voir [`server/README.md`](server/README.md) · Android : voir [`android/README.md`](android/README.md).
+- CI (`.github/workflows/ci.yml`) : lint + types + tests + build du serveur, tests + APK Android, image Docker avec l'APK.
 
 ## Identité
 

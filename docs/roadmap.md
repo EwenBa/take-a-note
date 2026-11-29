@@ -1,16 +1,26 @@
-# Roadmap — Take a NOTE (MVP)
+# Roadmap — Take a NOTE
 
-```
-J0 Socle ─► J1 Comptes ─► J2 Notes web ─► J3 Organisation & partage ─► J4 Android + widgets ─► J5 Rappels ─► J6 Import/export & admin ─► J7 Mise en prod
-```
+Le MVP complet du cahier des charges v1.0 a été développé d'un bloc sur la branche `test` (29/11/2026), pour validation.
 
-| Jalon | Contenu | État |
+| Partie | Contenu | État |
 |---|---|---|
-| **J0 — Socle** | Squelette Next.js + TS, `/api/health`, config `/data`, Dockerfile, docker-compose, tests (Vitest), CI GitHub Actions (tests + image GHCR) | Fait (branche test) |
-| **J1 — Comptes & sécurité** | Schéma SQLite, création du 1er compte = admin, connexion (Argon2), sessions web, 2FA TOTP facultative, jetons par appareil | À faire |
-| **J2 — Notes (web)** | CRUD notes, éditeur TipTap (checklists, images, PJ 25 Mo sans exécutables), corbeille 30 j, historique 30 j, thèmes clair/sombre/auto | À faire |
-| **J3 — Organisation & partage** | Dossiers, tags, épingles + couleurs, recherche plein texte, partage notes/dossiers (lecture/modif) | À faire |
-| **J4 — Android & widgets** | Appli Kotlin, connexion + jeton, cache local + synchro, conflits (dernier gagne), 4 widgets Glance, MAJ obligatoire depuis le serveur, build APK en CI | À faire |
-| **J5 — Rappels** | Rappels date/heure, récurrents, par todo, snooze ; alarmes locales Android ; annulation à la corbeille | À faire |
-| **J6 — Import/export & admin** | Import Keep / Markdown, export MD+ZIP / PDF, panneau admin (comptes, disque, appareils, versions) | À faire |
-| **J7 — Mise en prod** | APK embarqué dans l'image, Watchtower la nuit, README d'installation TrueNAS complet | À faire |
+| Socle | Next.js + TS, `/api/health`, dossier unique `/data`, Docker, CI | Fait |
+| Comptes & sécurité | 1er compte = admin, Argon2, sessions web, 2FA TOTP facultative, jetons d'appareil, anti brute-force | Fait |
+| Notes (web) | Éditeur TipTap (checklists, images, PJ 25 Mo sans exécutables), corbeille 30 j, historique 30 j, thèmes | Fait |
+| Organisation & partage | Dossiers, tags, épingles + couleurs, recherche plein texte, partage notes / dossiers (lecture / modif) | Fait |
+| Android & widgets | Appli Kotlin, cache hors-ligne + synchro, 4 widgets, MAJ obligatoire, APK compilé par la CI | Fait — **à tester sur téléphone** |
+| Rappels | Date / heure, récurrents, par todo, report, alarmes locales, annulés à la corbeille | Fait — **à tester sur téléphone** |
+| Import / export & admin | Import Keep / Markdown, export MD + ZIP, PDF (impression), panneau admin | Fait |
+| Mise en prod | APK embarqué dans l'image, Watchtower la nuit, README d'installation | Fait — clé de signature à configurer |
+
+## À valider par Ewen
+
+- Installation sur le TrueNAS (`docker-compose.yml`) et création du compte admin.
+- Appli Android sur le Galaxy S23+ : connexion, hors-ligne, widgets, rappels, mise à jour.
+- Fusion `test` → `main` (déclenche la publication de l'image sur GHCR).
+
+## Limites connues du MVP
+
+- L'appli Android édite les notes texte + checklists ; les notes riches (images, titres, code) se modifient sur le web.
+- Export PDF : via la fenêtre d'impression du navigateur (« Enregistrer au format PDF »).
+- L'alerte « mise à jour disponible » du panneau admin compare l'APK servi aux versions des téléphones (le serveur se met à jour lui-même via Watchtower).
