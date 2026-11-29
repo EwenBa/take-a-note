@@ -65,7 +65,7 @@ export function exportUserZip(userId: string): Uint8Array {
       "SELECT t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id WHERE nt.note_id = ? AND t.owner_id = ?",
     ).all(n.id, userId) as { name: string }[]).map((t) => t.name);
     let html = n.content_html;
-    const files = db.prepare("SELECT id, name FROM files WHERE note_id = ?").all(n.id) as { id: string; name: string }[];
+    const files = db.prepare("SELECT id, name FROM files WHERE note_id = ? AND deleted_at IS NULL").all(n.id) as { id: string; name: string }[];
     for (const f of files) {
       const rel = `attachments/${f.id.slice(0, 8)}-${slug(f.name, "fichier")}`;
       try {

@@ -3,16 +3,28 @@ package fr.ewenbarot.takeanote.ui
 import android.annotation.SuppressLint
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,25 +33,22 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -60,19 +69,21 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,72 +95,135 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Request
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private data class Line(val id: Long, val isTask: Boolean, val text: String, val checked: Boolean)
+private val COLORS = listOf(null to "Aucune", "coral" to "Corail", "yellow" to "Jaune", "green" to "Vert", "teal" to "Sarcelle",
+    "blue" to "Bleu", "purple" to "Violet", "pink" to "Rose", "gray" to "Gris")
+
+/** Page de l'éditeur (assets) avec le JavaScript TipTap intégré. */
+private fun editorPage(context: Context): String {
+    val html = context.assets.open("editor/editor.html").bufferedReader().use { it.readText() }
+    val js = context.assets.open("editor/editor.js").bufferedReader().use { it.readText() }
+    return html.replace("/*EDITOR_JS*/", js.replace("</script>", "<\\/script>"))
+}
+
+/** Pont JS → Kotlin (appelé depuis le fil du WebView : on repasse sur le fil principal). */
+private class EditorBridge(
+    val onReadyCb: () -> Unit,
+    val onChangeCb: (String) -> Unit,
+    val onFileCb: () -> Unit,
+    val onLinkCb: (String) -> Unit,
+    val onOpenCb: (String) -> Unit,
+) {
+    private val main = Handler(Looper.getMainLooper())
+    @JavascriptInterface fun onReady() { main.post(onReadyCb) }
+    @JavascriptInterface fun onChange(html: String) { main.post { onChangeCb(html) } }
+    @JavascriptInterface fun requestFile() { main.post(onFileCb) }
+    @JavascriptInterface fun requestLink(current: String) { main.post { onLinkCb(current) } }
+    @JavascriptInterface fun openLink(url: String) { main.post { onOpenCb(url) } }
+}
+
+private fun js(s: String) = JsonPrimitive(s).toString()
 
 /**
- * Écran d'une note.
- *  - note « simple » (texte + checklists) : éditée ici, même hors-ligne ;
- *  - note riche (images, titres, code…) : affichée telle quelle, à modifier sur le web.
+ * Écran d'une note — même éditeur riche que le web (TipTap embarqué), utilisable hors-ligne.
+ * Titre natif en haut, éditeur en dessous, barre de mise en forme au-dessus du clavier.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val data by repo.data.collectAsState()
+    val syncState by repo.state.collectAsState()
     var noteId by remember { mutableStateOf(noteIdArg.takeUnless { it == MainActivity.NEW_NOTE }) }
     val note = noteId?.let { repo.note(it) }
     val dark = isDark(data.user?.theme ?: "auto")
+    val editable = note == null || note.canEdit
 
-    val editable = note == null || (note.canEdit && HtmlBlocks.isSimple(note.html))
     var title by remember { mutableStateOf(note?.title ?: "") }
-    val rows = remember {
-        mutableStateListOf<Line>().apply {
-            HtmlBlocks.toBlocks(note?.html ?: "").forEachIndexed { i, b ->
-                add(Line(i.toLong(), b is HtmlBlocks.Task, b.text, (b as? HtmlBlocks.Task)?.checked ?: false))
+    var html by remember { mutableStateOf(note?.html ?: "") }
+    var dirty by remember { mutableIntStateOf(0) }
+    var saved by remember { mutableStateOf(true) }
+    var showReminders by remember { mutableStateOf(false) }
+    var showColors by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var linkDialog by remember { mutableStateOf<String?>(null) }
+    var uploading by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    suspend fun persist(t: String, h: String) {
+        val empty = t.isBlank() && HtmlBlocks.toText(h).isBlank()
+        val id = noteId
+        if (id == null) {
+            if (!empty) noteId = repo.createNote(t, h)
+        } else {
+            val current = repo.note(id)
+            if (current == null || current.title != t || current.html != h) repo.saveNote(id, t, h)
+        }
+        saved = true
+    }
+
+    // Enregistrement automatique 800 ms après la dernière frappe, et à la fermeture (même hors-ligne).
+    LaunchedEffect(dirty) {
+        if (dirty == 0 || !editable) return@LaunchedEffect
+        saved = false
+        delay(800)
+        persist(title, html)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (editable && dirty > 0) {
+                val t = title
+                val h = html
+                CoroutineScope(Dispatchers.Default).launch { persist(t, h) }
             }
         }
     }
-    var nextId by remember { mutableStateOf(rows.size.toLong() + 1) }
-    var dirty by remember { mutableStateOf(0) }
-    var showReminders by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
 
-    fun html(): String = HtmlBlocks.fromBlocks(rows.flatMap { r ->
-        if (r.isTask) listOf(HtmlBlocks.Task(r.text, r.checked)) else r.text.split("\n").map { HtmlBlocks.Para(it) }
-    })
-
-    suspend fun persist() {
-        val h = html()
-        val empty = title.isBlank() && rows.all { it.text.isBlank() }
-        val id = noteId
-        if (id == null) {
-            if (!empty) noteId = repo.createNote(title, h)
-        } else {
-            val current = repo.note(id)
-            if (current != null && (current.title != title || current.html != h)) repo.saveNote(id, title, h)
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploading = true
+            try {
+                // La note doit exister côté serveur avant d'y joindre un fichier.
+                if (noteId == null) { persist(title, html) }
+                val id = noteId ?: throw IllegalStateException("Écris d'abord quelque chose dans la note")
+                val (name, mime, bytes) = withContext(Dispatchers.IO) {
+                    val cr = context.contentResolver
+                    val n = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    } ?: "fichier"
+                    Triple(n, cr.getType(uri) ?: "application/octet-stream", cr.openInputStream(uri)!!.use { it.readBytes() })
+                }
+                val f = repo.upload(id, name, mime, bytes)
+                webView?.evaluateJavascript("TAN.insertFile(${js(f.url)}, ${js(f.name)}, ${f.isImage})", null)
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Envoi impossible", Toast.LENGTH_LONG).show()
+            } finally {
+                uploading = false
+            }
         }
     }
 
-    // Sauvegarde automatique (1 s après la dernière frappe) et à la fermeture.
-    LaunchedEffect(dirty) {
-        if (dirty == 0 || !editable) return@LaunchedEffect
-        delay(1000)
-        persist()
-    }
-    DisposableEffect(Unit) {
-        // L'écran se ferme : on enregistre hors du cycle de vie de l'écran (son scope est annulé).
-        onDispose { if (editable && dirty > 0) CoroutineScope(Dispatchers.Default).launch { persist() } }
-    }
-    fun change() { dirty++ }
-
     val bg = noteColor(note?.color, dark) ?: MaterialTheme.colorScheme.background
+    val status = when {
+        note != null && note.permission == "read" -> "Lecture seule · ${note.ownerName}"
+        uploading -> "Envoi du fichier…"
+        !saved -> "Modification…"
+        syncState == Repository.SyncState.OFFLINE || (noteId?.startsWith("temp-") == true) -> "Enregistré sur le téléphone"
+        note?.permission == "write" -> "Partagée par ${note.ownerName}"
+        else -> "Enregistré"
+    }
 
     Scaffold(
         containerColor = bg,
@@ -158,68 +232,158 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = bg),
                 navigationIcon = { IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 title = {
-                    Text(
-                        when {
-                            note == null -> "Nouvelle note"
-                            note.permission == "read" -> "Lecture seule · ${note.ownerName}"
-                            note.permission == "write" -> "Partagée par ${note.ownerName}"
-                            else -> ""
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val icon = when {
+                            note?.permission == "read" -> Icons.Default.Visibility
+                            syncState == Repository.SyncState.OFFLINE -> Icons.Default.CloudOff
+                            else -> Icons.Default.Done
+                        }
+                        Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(6.dp))
+                        Text(status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 },
                 actions = {
                     if (note != null && !note.id.startsWith("temp-")) {
-                        if (note.canEdit) IconButton({ scope.launch { runCatching { repo.setPinned(note.id, !note.pinned) } } }) {
-                            Icon(if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, "Épingler")
+                        if (note.canEdit) {
+                            IconButton({ scope.launch { runCatching { repo.setPinned(note.id, !note.pinned) } } }) {
+                                Icon(if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, "Épingler",
+                                    tint = if (note.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            }
+                            IconButton({ showColors = true }) { Icon(Icons.Default.Palette, "Couleur") }
                         }
-                        IconButton({ showReminders = true }) { Icon(Icons.Default.Notifications, "Rappels") }
-                        if (!editable) IconButton({
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repo.serverUrl)))
-                        }) { Icon(Icons.Default.OpenInBrowser, "Modifier sur le web") }
+                        IconButton({ showReminders = true }) {
+                            val has = data.reminders.any { it.noteId == note.id }
+                            Icon(Icons.Default.Notifications, "Rappels", tint = if (has) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        }
                         if (note.permission == "owner") IconButton({ confirmDelete = true }) { Icon(Icons.Default.Delete, "Corbeille") }
                     }
                 },
             )
         },
-        bottomBar = {
-            if (editable) BottomAppBar(containerColor = bg) {
-                TextButton({ rows.add(Line(nextId++, false, "", false)); change() }) {
-                    Icon(Icons.AutoMirrored.Outlined.ShortText, null); Spacer(Modifier.width(6.dp)); Text("Texte")
-                }
-                TextButton({ rows.add(Line(nextId++, true, "", false)); change() }) {
-                    Icon(Icons.Outlined.CheckBox, null); Spacer(Modifier.width(6.dp)); Text("Case à cocher")
-                }
-            }
-        },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).imePadding().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             BasicTextField(
                 value = title,
-                onValueChange = { title = it; change() },
+                onValueChange = { title = it; dirty++ },
                 readOnly = !editable,
-                textStyle = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground),
+                singleLine = false,
+                textStyle = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, lineHeight = 32.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 decorationBox = { inner ->
                     if (title.isEmpty()) Text("Titre", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     inner()
                 },
             )
-            if (note != null && note.tags.isNotEmpty()) {
-                Text(note.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (editable) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(rows, key = { _, r -> r.id }) { i, r -> EditRow(r, i, rows, onChange = ::change, newId = { nextId++ }) }
+            // Dossier, tags, rappels
+            val folder = note?.folderId?.let { fid -> data.folders.firstOrNull { it.id == fid } }
+            val reminders = note?.let { n -> data.reminders.filter { it.noteId == n.id } }.orEmpty()
+            if (folder != null || note?.tags?.isNotEmpty() == true || reminders.isNotEmpty()) {
+                FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    folder?.let { Chip(it.name, Icons.Default.Folder) }
+                    note?.tags?.forEach { Chip("#$it") }
+                    reminders.forEach { r ->
+                        val t = runCatching { java.time.Instant.parse(r.dueAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.FRENCH)) }.getOrDefault("")
+                        Chip(t, Icons.Default.Notifications, accent = true)
+                    }
                 }
-            } else if (note != null) {
-                RichView(repo, note.html, dark, onToggle = { idx -> scope.launch { repo.toggleTask(note.id, idx) } }, canToggle = note.canEdit)
             }
+            Spacer(Modifier.size(4.dp))
+
+            // Éditeur riche (WebView) : chargé une fois par note, le contenu ne bouge plus ensuite.
+            val api = repo.api()
+            val server = repo.serverUrl
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(0)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = false
+                        settings.allowFileAccess = false
+                        addJavascriptInterface(
+                            EditorBridge(
+                                onReadyCb = {
+                                    val init = buildJsonObject { put("html", html); put("editable", editable); put("dark", dark) }
+                                    evaluateJavascript("TAN.init($init)", null)
+                                },
+                                onChangeCb = { h -> if (h != html) { html = h; dirty++ } },
+                                onFileCb = { pickFile.launch("*/*") },
+                                onLinkCb = { current -> linkDialog = current },
+                                onOpenCb = { url ->
+                                    val full = if (url.startsWith("/")) server + url else url
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(full))) }
+                                },
+                            ),
+                            "AndroidBridge",
+                        )
+                        webViewClient = object : WebViewClient() {
+                            // Images / pièces jointes du serveur : on ajoute le jeton de l'appareil.
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                val url = request.url.toString()
+                                if (!url.startsWith(server)) return null
+                                return runCatching {
+                                    val req = Request.Builder().url(url).apply { api.authHeader()?.let { header("Authorization", it) } }.build()
+                                    val res = Api.client.newCall(req).execute()
+                                    WebResourceResponse(res.header("Content-Type")?.substringBefore(";") ?: "application/octet-stream", "utf-8", res.body?.byteStream())
+                                }.getOrNull()
+                            }
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                                return true
+                            }
+                        }
+                        loadDataWithBaseURL("$server/", editorPage(ctx), "text/html", "utf-8", null)
+                        webView = this
+                    }
+                },
+            )
         }
     }
 
-    if (showReminders && note != null) ReminderDialog(repo, note.id, HtmlBlocks.tasks(note.html).map { it.text }, onClose = { showReminders = false })
+    linkDialog?.let { current ->
+        var url by remember(current) { mutableStateOf(current.ifBlank { "https://" }) }
+        AlertDialog(
+            onDismissRequest = { linkDialog = null },
+            title = { Text("Lien") },
+            text = {
+                OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Adresse") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            },
+            confirmButton = {
+                TextButton({ webView?.evaluateJavascript("TAN.setLink(${js(url.trim().takeUnless { it == "https://" } ?: "")})", null); linkDialog = null }) { Text("OK") }
+            },
+            dismissButton = {
+                if (current.isNotBlank()) TextButton({ webView?.evaluateJavascript("TAN.setLink('')", null); linkDialog = null }) { Text("Retirer le lien") }
+                else TextButton({ linkDialog = null }) { Text("Annuler") }
+            },
+        )
+    }
+
+    if (showColors && note != null) {
+        AlertDialog(
+            onDismissRequest = { showColors = false },
+            title = { Text("Couleur") },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    COLORS.forEach { (id, label) ->
+                        val c = noteColor(id, dark) ?: MaterialTheme.colorScheme.surface
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(c)
+                                .border(if (note.color == id) 3.dp else 1.dp, if (note.color == id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                                .clickable { showColors = false; scope.launch { runCatching { repo.setColor(note.id, id) } } },
+                            contentAlignment = Alignment.Center,
+                        ) { if (id == null) Text("∅", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ showColors = false }) { Text("Fermer") } },
+        )
+    }
+
+    if (showReminders && note != null) ReminderDialog(repo, note.id, HtmlBlocks.tasks(html).map { it.text }, onClose = { showReminders = false })
     if (confirmDelete && note != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -232,90 +396,17 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun EditRow(r: Line, index: Int, rows: MutableList<Line>, onChange: () -> Unit, newId: () -> Long) {
-    val color = MaterialTheme.colorScheme.onBackground
-    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        if (r.isTask) {
-            Checkbox(
-                checked = r.checked,
-                onCheckedChange = { rows[index] = r.copy(checked = it); onChange() },
-                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.size(40.dp),
-            )
+private fun Chip(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, accent: Boolean = false) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(14.dp), tint = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
         }
-        BasicTextField(
-            value = r.text,
-            onValueChange = { rows[index] = r.copy(text = it); onChange() },
-            singleLine = r.isTask,
-            textStyle = TextStyle(
-                fontSize = 17.sp,
-                color = if (r.isTask && r.checked) MaterialTheme.colorScheme.onSurfaceVariant else color,
-                textDecoration = if (r.isTask && r.checked) TextDecoration.LineThrough else null,
-            ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = if (r.isTask) ImeAction.Next else ImeAction.Default),
-            keyboardActions = KeyboardActions(onNext = { rows.add(index + 1, Line(newId(), true, "", false)); onChange() }),
-            modifier = Modifier.weight(1f).padding(top = if (r.isTask) 10.dp else 6.dp, bottom = 6.dp),
-            decorationBox = { inner ->
-                if (r.text.isEmpty()) Text(if (r.isTask) "Élément" else "Écris ta note…", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                inner()
-            },
-        )
-        if (r.isTask || rows.size > 1) {
-            IconButton({ rows.removeAt(index); onChange() }, Modifier.size(40.dp)) {
-                Icon(Icons.Default.Close, "Supprimer la ligne", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-/** Rendu d'une note riche (images servies par le serveur avec le jeton de l'appareil). Les cases restent cochables. */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun RichView(repo: Repository, html: String, dark: Boolean, onToggle: (Int) -> Unit, canToggle: Boolean) {
-    val tasks = HtmlBlocks.tasks(html)
-    Column(Modifier.fillMaxSize()) {
-        if (tasks.isNotEmpty()) {
-            tasks.forEach { t ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(enabled = canToggle) { onToggle(t.index) }) {
-                    Checkbox(t.checked, if (canToggle) { _ -> onToggle(t.index) } else null)
-                    Text(t.text, textDecoration = if (t.checked) TextDecoration.LineThrough else null)
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        }
-        val api = repo.api()
-        val text = if (dark) "#F2F0ED" else "#1C1B22"
-        val page = """<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-            <style>body{font-family:sans-serif;font-size:16px;line-height:1.55;color:$text;background:transparent;margin:0;padding:4px 0 40px}
-            img{max-width:100%;border-radius:10px}pre{background:rgba(127,127,127,.15);padding:10px;border-radius:8px;overflow-x:auto}
-            blockquote{border-left:3px solid #E5553A;margin:8px 0;padding:2px 12px}a{color:#E5553A}
-            ul[data-type=taskList]{display:none}</style></head><body>$html</body></html>"""
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setBackgroundColor(0)
-                    settings.javaScriptEnabled = false
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                            val url = request.url.toString()
-                            if (!url.startsWith(repo.serverUrl)) return null
-                            return runCatching {
-                                val req = Request.Builder().url(url).apply { api.authHeader()?.let { header("Authorization", it) } }.build()
-                                val res = Api.client.newCall(req).execute()
-                                WebResourceResponse(res.header("Content-Type")?.substringBefore(";") ?: "application/octet-stream", "utf-8", res.body?.byteStream())
-                            }.getOrNull()
-                        }
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                            return true
-                        }
-                    }
-                }
-            },
-            update = { it.loadDataWithBaseURL(repo.serverUrl + "/", page, "text/html", "utf-8", null) },
-        )
+        Text(text, style = MaterialTheme.typography.labelMedium, color = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

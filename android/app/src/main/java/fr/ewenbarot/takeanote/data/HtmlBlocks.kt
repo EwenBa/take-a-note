@@ -99,6 +99,49 @@ object HtmlBlocks {
         return sb.toString()
     }
 
+    /** Bloc affichable dans un widget, dans l'ordre de la note. */
+    sealed interface View
+    data class VHeading(val text: String) : View
+    data class VText(val text: String) : View
+    data class VBullet(val text: String) : View
+    data class VTask(val index: Int, val text: String, val checked: Boolean) : View
+    data object VImage : View
+
+    /** Toute la note, bloc par bloc (titres, paragraphes, listes, cases, images). */
+    fun display(html: String): List<View> {
+        if (html.isBlank()) return emptyList()
+        val out = mutableListOf<View>()
+        var taskIndex = 0
+        fun walk(el: Element) {
+            when (el.tagName()) {
+                "h1", "h2", "h3" -> el.text().trim().takeIf { it.isNotEmpty() }?.let { out += VHeading(it) }
+                "p", "blockquote", "pre" -> {
+                    if (el.selectFirst("img") != null) out += VImage
+                    el.wholeText().trim().takeIf { it.isNotEmpty() }?.let { out += VText(it) }
+                }
+                "img" -> out += VImage
+                "ul", "ol" -> {
+                    if (el.attr("data-type") == "taskList") {
+                        for (li in el.children()) {
+                            out += VTask(taskIndex++, itemText(li), li.attr("data-checked") == "true")
+                            // Sous-listes éventuelles dans la case
+                            li.children().firstOrNull { it.tagName() == "div" }?.children()?.filter { it.tagName() == "ul" }?.forEach { walk(it) }
+                        }
+                    } else {
+                        el.children().forEachIndexed { i, li ->
+                            val prefix = if (el.tagName() == "ol") "${i + 1}. " else "• "
+                            out += VBullet(prefix + li.ownText().ifBlank { li.children().firstOrNull()?.text() ?: "" }.trim())
+                        }
+                    }
+                }
+                "hr" -> {}
+                else -> el.text().trim().takeIf { it.isNotEmpty() }?.let { out += VText(it) }
+            }
+        }
+        parse(html).body().children().forEach { walk(it) }
+        return out
+    }
+
     /** Texte brut (aperçus, widgets) — même rendu que le serveur : ☐ / ☑ devant les cases. */
     fun toText(html: String): String {
         if (html.isBlank()) return ""

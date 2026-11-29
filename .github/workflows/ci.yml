@@ -45,6 +45,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # Éditeur riche embarqué dans l'APK (même TipTap que le web), généré depuis server/mobile-editor.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Éditeur mobile
+        working-directory: server
+        run: npm ci && npm run build:mobile-editor
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"

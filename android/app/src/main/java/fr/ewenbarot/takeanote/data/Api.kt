@@ -140,6 +140,21 @@ class Api(private val baseUrl: String, private val token: String?) {
         send("DELETE", "/api/reminders/$id")
     }
 
+    /** Envoie une image / pièce jointe (25 Mo max, exécutables refusés par le serveur). */
+    suspend fun uploadFile(noteId: String, name: String, mime: String, bytes: ByteArray): UploadedFile {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("noteId", noteId)
+            .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val res = call(request("/api/files").post(body).build())
+        return json.decodeFromString(UploadResponse.serializer(), res).file
+    }
+
+    suspend fun patchColor(id: String, color: String?): Note {
+        val body = buildJsonObject { put("color", color) }
+        return json.decodeFromString(NoteResponse.serializer(), send("PATCH", "/api/notes/$id", body)).note
+    }
+
     /** Télécharge l'APK servi par le serveur (mise à jour obligatoire). */
     suspend fun downloadApk(target: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         client.newCall(request("/api/app/apk").get().build()).execute().use { res ->

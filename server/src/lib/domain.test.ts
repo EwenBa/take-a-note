@@ -7,10 +7,10 @@ import {
   resetRateLimitForTests, setupFirstAdmin,
 } from "./auth";
 import { openDatabase, setDbForTests, getDb } from "./db";
-import { checkUpload } from "./files";
+import { checkUpload, deleteFile, listNoteFiles, saveUpload } from "./files";
 import { createFolder, deleteFolder, listFolders } from "./folders";
 import {
-  createNote, ftsQuery, listNotes, listVersions, purgeExpired, restoreNote, trashNote, updateNote,
+  createNote, ftsQuery, listNotes, listVersions, purgeExpired, restoreNote, restoreVersion, trashNote, updateNote,
 } from "./notes";
 import { createReminder, listReminders, nextOccurrence, updateReminder } from "./reminders";
 import { htmlToText, sanitizeNoteHtml } from "./sanitize";
@@ -194,6 +194,28 @@ describe("notes et partage", () => {
     getDb().prepare("UPDATE notes SET deleted_at = '2020-01-01T00:00:00Z'").run();
     expect(purgeExpired().notes).toBe(1);
     expect(listNotes(admin.id, { view: "trash" })).toHaveLength(0);
+  });
+});
+
+describe("pièces jointes et historique", () => {
+  it("restaurer une version fait revenir la pièce jointe supprimée", async () => {
+    const { admin } = await family();
+    const note = createNote(admin.id, { title: "Facture", html: "<p>voir PJ</p>" });
+    const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 1, 2])], "facture.pdf", { type: "application/pdf" });
+    const img = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])], "photo.png", { type: "image/png" });
+    const f1 = await saveUpload(admin.id, pdf, note.id);
+    const f2 = await saveUpload(admin.id, img, note.id);
+    updateNote(admin.id, note.id, { html: `<p>voir PJ</p><img src="${f2.url}">` });
+
+    deleteFile(admin.id, f1.id);
+    updateNote(admin.id, note.id, { html: "<p>plus d'image</p>" });
+    deleteFile(admin.id, f2.id);
+    expect(listNoteFiles(admin.id, note.id)).toHaveLength(0);
+
+    const versions = listVersions(admin.id, note.id) as { id: string; html: string }[];
+    const withBoth = versions.find((v) => v.html.includes(f2.url))!;
+    restoreVersion(admin.id, note.id, withBoth.id);
+    expect(listNoteFiles(admin.id, note.id).map((f) => f.name).sort()).toEqual(["facture.pdf", "photo.png"]);
   });
 });
 

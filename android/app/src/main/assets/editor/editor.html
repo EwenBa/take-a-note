@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  :root {
+    --text: #1c1b22; --muted: #5c5d63; --soft: #fce6e0; --accent: #c73e25; --accent-text: #a8331d;
+    --surface: #ffffff; --surface-2: #f1efeb; --border: #e6e4de; --code: rgba(28,27,34,.06);
+  }
+  :root.dark {
+    --text: #f2f0ed; --muted: #b3b1b9; --soft: #43271f; --accent-text: #ff9a83;
+    --surface: #211f27; --surface-2: #2a2831; --border: #3a3742; --code: rgba(255,255,255,.08);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: transparent; color: var(--text);
+    font-family: "Inter", system-ui, -apple-system, Roboto, sans-serif; }
+  #page { min-height: 100vh; padding: 4px 20px 96px; }
+  .prose { font-size: 17px; line-height: 1.6; outline: none; min-height: 50vh; word-wrap: break-word; }
+  .prose:focus { outline: none; }
+  .prose p { margin: 0 0 8px; }
+  .prose h1 { font-size: 24px; margin: 16px 0 8px; line-height: 1.25; }
+  .prose h2 { font-size: 20px; margin: 14px 0 6px; line-height: 1.3; }
+  .prose ul, .prose ol { padding-left: 24px; margin: 0 0 8px; }
+  .prose blockquote { border-left: 3px solid #e5553a; margin: 8px 0; padding: 2px 14px; color: var(--muted); }
+  .prose pre { background: var(--code); padding: 12px 14px; border-radius: 10px; overflow-x: auto; font-size: 14px; }
+  .prose code { font-family: ui-monospace, monospace; background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: .9em; }
+  .prose pre code { background: none; padding: 0; }
+  .prose img { max-width: 100%; border-radius: 12px; display: block; margin: 8px 0; }
+  .prose a { color: var(--accent-text); }
+  .prose ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+  .prose ul[data-type="taskList"] li { display: flex; gap: 12px; align-items: flex-start; margin: 2px 0; }
+  .prose ul[data-type="taskList"] li > label { margin-top: 3px; flex-shrink: 0; }
+  .prose ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+  .prose ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--muted); text-decoration: line-through; }
+  .prose input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
+  .prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
+
+  #toolbar {
+    position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 2px; align-items: center;
+    padding: 6px 8px; background: var(--surface); border-top: 1px solid var(--border);
+    overflow-x: auto; scrollbar-width: none;
+  }
+  #toolbar::-webkit-scrollbar { display: none; }
+  #toolbar button {
+    flex-shrink: 0; border: none; background: none; color: var(--text); border-radius: 10px;
+    min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px;
+  }
+  #toolbar button.on { background: var(--soft); color: var(--accent-text); }
+  #toolbar button.pill { background: var(--accent); color: #fff; padding: 0 12px; font-size: 14px; font-weight: 600; display: none; }
+</style>
+</head>
+<body>
+<div id="page"><div id="editor"></div></div>
+<div id="toolbar" role="toolbar" aria-label="Mise en forme"></div>
+<script>/*EDITOR_JS*/</script>
+</body>
+</html>

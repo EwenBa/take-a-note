@@ -45,4 +45,18 @@ class HtmlBlocksTest {
         val html = HtmlBlocks.fromBlocks(listOf(HtmlBlocks.Para("a < b & c")))
         assertEquals("<p>a &lt; b &amp; c</p>", html)
     }
+
+    @Test
+    fun displaysWholeNoteInOrder() {
+        val html = "<h1>Titre</h1><p>Intro</p>" + web.substringAfter("</p>") + "<ul><li><p>puce</p></li></ul><p><img src=\"/api/files/x\"></p>"
+        val blocks = HtmlBlocks.display(html)
+        assertEquals(
+            listOf("VHeading", "VText", "VTask", "VTask", "VBullet", "VImage"),
+            blocks.map { it::class.simpleName },
+        )
+        val tasks = blocks.filterIsInstance<HtmlBlocks.VTask>()
+        assertEquals(listOf(0, 1), tasks.map { it.index })
+        // L'index affiché correspond bien à la case cochée par toggleTask
+        assertEquals(true, HtmlBlocks.tasks(HtmlBlocks.toggleTask(html, tasks[0].index))[0].checked)
+    }
 }

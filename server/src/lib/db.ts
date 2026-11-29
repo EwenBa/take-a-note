@@ -124,6 +124,11 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX reminders_user ON reminders(user_id, due_at);
   `,
+  // v2 : pièces jointes supprimées gardées 30 jours (restaurables avec l'historique)
+  `
+  ALTER TABLE files ADD COLUMN deleted_at TEXT;
+  ALTER TABLE note_versions ADD COLUMN file_ids TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 let instance: { db: DatabaseSync; file: string } | undefined;

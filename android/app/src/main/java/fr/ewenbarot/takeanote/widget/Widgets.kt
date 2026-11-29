@@ -1,5 +1,6 @@
 package fr.ewenbarot.takeanote.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ import fr.ewenbarot.takeanote.QuickNoteActivity
 import fr.ewenbarot.takeanote.data.HtmlBlocks
 import fr.ewenbarot.takeanote.data.Note
 import fr.ewenbarot.takeanote.data.Repository
+import fr.ewenbarot.takeanote.sync.SyncWorker
 
 // ---------- Couleurs (clair / sombre, identité Signet corail) ----------
 
@@ -127,7 +129,15 @@ class PinnedWidget : GlanceAppWidget() {
     }
 }
 
-class PinnedWidgetReceiver : GlanceAppWidgetReceiver() {
+/** Récepteur commun : à chaque rafraîchissement demandé par Android, on lance aussi une synchro. */
+abstract class SyncingReceiver : GlanceAppWidgetReceiver() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        if (Repository.get(context).token != null) SyncWorker.syncNow(context)
+    }
+}
+
+class PinnedWidgetReceiver : SyncingReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PinnedWidget()
 }
 
@@ -152,30 +162,46 @@ class NoteWidget : GlanceAppWidget() {
             val data by repo.data.collectAsState()
             val target = repo.widgetTarget(appWidgetId)?.removePrefix("note:")
             val note = target?.let { t -> data.notes.firstOrNull { it.id == repo.resolveId(t) } }
-            Column(baseModifier) {
-                if (note == null) {
+            if (note == null) {
+                Column(baseModifier.clickable(openApp(context))) {
                     Header(context, "Note")
                     Empty(if (target == null) "Touche et maintiens le widget pour choisir une note" else "Note introuvable (supprimée ?)")
-                    return@Column
                 }
-                Row(GlanceModifier.fillMaxWidth().clickable(openNote(context, note.id))) {
-                    Text(note.title.ifBlank { "Sans titre" }, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 15.sp), maxLines = 1)
+                return@provideContent
+            }
+            // Toucher n'importe où ouvre la note ; seules les cases se cochent directement.
+            val open = openNote(context, note.id)
+            val blocks = HtmlBlocks.display(note.html)
+            Column(baseModifier.clickable(open)) {
+                Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(open), verticalAlignment = Alignment.CenterVertically) {
+                    if (note.pinned) {
+                        Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(W.accent)) {}
+                        Spacer(GlanceModifier.width(6.dp))
+                    }
+                    Text(note.title.ifBlank { "Sans titre" }, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 15.sp), maxLines = 2)
                 }
-                Spacer(GlanceModifier.height(6.dp))
-                val tasks = HtmlBlocks.tasks(note.html)
-                if (tasks.isEmpty()) {
-                    Text(note.text.ifBlank { "Note vide" }, style = TextStyle(color = W.muted, fontSize = 13.sp), modifier = GlanceModifier.clickable(openNote(context, note.id)))
-                } else {
-                    LazyColumn {
-                        items(tasks, itemId = { it.index.toLong() }) { t ->
-                            CheckBox(
-                                checked = t.checked,
-                                onCheckedChange = if (note.canEdit) actionRunCallback<ToggleTaskAction>(actionParametersOf(NOTE_KEY to note.id, INDEX_KEY to t.index)) else null,
-                                text = t.text,
-                                style = TextStyle(color = if (t.checked) W.muted else W.text, fontSize = 14.sp),
+                if (blocks.isEmpty()) {
+                    Text("Note vide", style = TextStyle(color = W.muted, fontSize = 13.sp), modifier = GlanceModifier.clickable(open))
+                }
+                LazyColumn(GlanceModifier.fillMaxSize()) {
+                    items(blocks.size) { i ->
+                        when (val b = blocks[i]) {
+                            is HtmlBlocks.VTask -> CheckBox(
+                                checked = b.checked,
+                                onCheckedChange = if (note.canEdit) actionRunCallback<ToggleTaskAction>(actionParametersOf(NOTE_KEY to note.id, INDEX_KEY to b.index)) else open,
+                                text = b.text,
+                                style = TextStyle(color = if (b.checked) W.muted else W.text, fontSize = 14.sp),
                                 colors = CheckboxDefaults.colors(checkedColor = W.accent, uncheckedColor = W.muted),
-                                maxLines = 2,
+                                maxLines = 3,
                             )
+                            is HtmlBlocks.VHeading -> Text(b.text, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                                modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clickable(open))
+                            is HtmlBlocks.VText -> Text(b.text, style = TextStyle(color = W.text, fontSize = 13.sp),
+                                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open))
+                            is HtmlBlocks.VBullet -> Text(b.text, style = TextStyle(color = W.text, fontSize = 13.sp),
+                                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp).clickable(open))
+                            HtmlBlocks.VImage -> Text("Image", style = TextStyle(color = W.muted, fontSize = 12.sp),
+                                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open))
                         }
                     }
                 }
@@ -184,7 +210,7 @@ class NoteWidget : GlanceAppWidget() {
     }
 }
 
-class NoteWidgetReceiver : GlanceAppWidgetReceiver() {
+class NoteWidgetReceiver : SyncingReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NoteWidget()
 }
 
@@ -216,7 +242,7 @@ class FolderWidget : GlanceAppWidget() {
     }
 }
 
-class FolderWidgetReceiver : GlanceAppWidgetReceiver() {
+class FolderWidgetReceiver : SyncingReceiver() {
     override val glanceAppWidget: GlanceAppWidget = FolderWidget()
 }
 

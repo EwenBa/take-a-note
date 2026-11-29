@@ -3,7 +3,7 @@ import path from "node:path";
 import { getPaths, MAX_UPLOAD_BYTES } from "./config";
 import { getDb, newId, nowIso } from "./db";
 import { badRequest, forbidden, HttpError, notFound } from "./http";
-import { notePermission, getNoteRow, removeStoredFile, requireNote } from "./notes";
+import { getNoteRow, notePermission, requireNote, snapshotNote } from "./notes";
 
 /** Extensions refusées (exécutables et scripts), cahier des charges § 8. */
 const BLOCKED_EXTENSIONS = new Set([
@@ -78,16 +78,21 @@ export function getFileForUser(userId: string, fileId: string) {
 export function listNoteFiles(userId: string, noteId: string): FileDto[] {
   requireNote(userId, noteId, "read");
   return (
-    getDb().prepare("SELECT id, name, mime, size FROM files WHERE note_id = ? ORDER BY created_at").all(noteId) as {
+    getDb().prepare("SELECT id, name, mime, size FROM files WHERE note_id = ? AND deleted_at IS NULL ORDER BY created_at").all(noteId) as {
       id: string; name: string; mime: string; size: number;
     }[]
   ).map(toFileDto);
 }
 
+/**
+ * Retire une pièce jointe. Le fichier est gardé 30 jours (comme l'historique) :
+ * restaurer une version de la note le fait revenir.
+ */
 export function deleteFile(userId: string, fileId: string) {
   const f = getFileForUser(userId, fileId);
-  if (f.note_id) requireNote(userId, f.note_id, "write");
-  else if (f.owner_id !== userId) throw forbidden();
-  getDb().prepare("DELETE FROM files WHERE id = ?").run(fileId);
-  removeStoredFile(fileId);
+  if (f.note_id) {
+    const { note } = requireNote(userId, f.note_id, "write");
+    snapshotNote(note); // l'état « avec la pièce jointe » devient restaurable
+  } else if (f.owner_id !== userId) throw forbidden();
+  getDb().prepare("UPDATE files SET deleted_at = ? WHERE id = ?").run(nowIso(), fileId);
 }

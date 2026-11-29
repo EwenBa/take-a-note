@@ -112,18 +112,13 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
     ],
     editorProps: {
       attributes: { class: "prose", "aria-label": "Contenu de la note" },
-      // Liens : Ctrl/Cmd + clic pour ouvrir pendant l'édition (un clic simple place le curseur),
-      // clic simple si la note n'est pas modifiable.
+      // Note en lecture seule : un clic simple ouvre le lien.
       handleClick: (view, _pos, event) => {
-        const link = (event.target as HTMLElement | null)?.closest("a");
-        const href = link?.getAttribute("href");
-        if (!href) return false;
-        if (event.ctrlKey || event.metaKey || !view.editable) {
-          event.preventDefault();
-          window.open(href, "_blank", "noopener,noreferrer");
-          return true;
-        }
-        return false;
+        const href = (event.target as HTMLElement | null)?.closest("a")?.getAttribute("href");
+        if (!href || view.editable) return false;
+        event.preventDefault();
+        window.open(href, "_blank", "noopener,noreferrer");
+        return true;
       },
       handlePaste: (_view, event) => {
         const imgs = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
@@ -177,6 +172,34 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
       cancelled = true;
     };
   }, [noteId]);
+
+  // Ctrl/Cmd + clic (ou clic molette) sur un lien : ouverture dans un nouvel onglet.
+  // Intercepté à l'appui (phase de capture), avant l'éditeur : fiable sur Firefox comme sur Chrome.
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const dom = contentRef.current;
+    if (!dom) return;
+    const onDown = (e: MouseEvent) => {
+      const href = (e.target as HTMLElement | null)?.closest("a")?.getAttribute("href");
+      if (!href) return;
+      if (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.open(href, "_blank", "noopener,noreferrer");
+      }
+    };
+    const block = (e: MouseEvent) => {
+      if ((e.ctrlKey || e.metaKey || e.button === 1) && (e.target as HTMLElement | null)?.closest("a")) e.preventDefault();
+    };
+    dom.addEventListener("mousedown", onDown, true);
+    dom.addEventListener("click", block, true);
+    dom.addEventListener("auxclick", block, true);
+    return () => {
+      dom.removeEventListener("mousedown", onDown, true);
+      dom.removeEventListener("click", block, true);
+      dom.removeEventListener("auxclick", block, true);
+    };
+  }, []);
 
   // Contenu chargé une seule fois par note : les sauvegardes ne réécrivent jamais ce que l'utilisateur tape.
   const loadedFor = useRef<string | null>(null);
@@ -371,7 +394,9 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
               <button type="button" onClick={() => fileInput.current?.click()} aria-label="Pièce jointe (25 Mo max)" title="Pièce jointe (25 Mo max)"><Icon name="attach" /></button>
             </div>
           )}
-          <EditorContent editor={editor} />
+          <div ref={contentRef}>
+            <EditorContent editor={editor} />
+          </div>
           <input ref={imageInput} type="file" accept="image/*" hidden onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
@@ -407,7 +432,11 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
           noteId={noteId}
           canRestore={note.permission !== "read" && !note.deletedAt}
           onClose={() => setDialog(null)}
-          onRestored={(n) => { setNote(n); setTitle(n.title); editor?.commands.setContent(n.html, { emitUpdate: false }); baseRef.current = n.updatedAt; onChanged(n); setDialog(null); }}
+          onRestored={(n) => {
+            setNote(n); setTitle(n.title); editor?.commands.setContent(n.html, { emitUpdate: false }); baseRef.current = n.updatedAt; onChanged(n); setDialog(null);
+            // Les pièces jointes de la version reviennent aussi.
+            api<{ files: FileInfo[] }>(`/api/notes/${noteId}`).then((d) => setFiles(d.files));
+          }}
         />
       )}
       {dialog === "delete" && (

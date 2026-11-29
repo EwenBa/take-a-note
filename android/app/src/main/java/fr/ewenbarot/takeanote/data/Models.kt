@@ -83,4 +83,10 @@ data class LoginResponse(val user: LoginUser, val token: String)
 data class NoteResponse(val note: Note)
 
 @Serializable
+data class UploadedFile(val id: String, val name: String, val mime: String = "", val size: Long = 0, val url: String, val isImage: Boolean = false)
+
+@Serializable
+data class UploadResponse(val file: UploadedFile)
+
+@Serializable
 data class ErrorResponse(val error: String = "Erreur", val code: String? = null)

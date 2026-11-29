@@ -317,11 +317,7 @@ export function updateNote(userId: string, noteId: string, input: NoteUpdate): N
       const conflict = !!input.baseUpdatedAt && input.baseUpdatedAt !== note.updated_at;
       const otherEditor = note.updated_by !== userId;
       const stale = !last || Date.now() - Date.parse(last.created_at) > VERSION_GAP_MS;
-      if ((conflict || otherEditor || stale) && (note.title || note.content_html)) {
-        db.prepare(
-          "INSERT INTO note_versions (id, note_id, title, content_html, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)",
-        ).run(newId(), noteId, note.title, note.content_html, nowIso(), note.updated_by);
-      }
+      if ((conflict || otherEditor || stale) && (note.title || note.content_html)) snapshotNote(note);
       const title = input.title !== undefined ? input.title.slice(0, 300) : note.title;
       const html = input.html !== undefined ? sanitizeNoteHtml(input.html) : note.content_html;
       const text = htmlToText(html);
@@ -420,6 +416,22 @@ export function removeStoredFile(fileId: string) {
 
 // ---------- Historique ----------
 
+/** Pièces jointes actives d'une note (gardées avec chaque version pour pouvoir les restaurer). */
+function activeFileIds(noteId: string): string[] {
+  return (
+    getDb().prepare("SELECT id FROM files WHERE note_id = ? AND deleted_at IS NULL ORDER BY created_at").all(noteId) as { id: string }[]
+  ).map((r) => r.id);
+}
+
+/** Archive l'état actuel de la note (texte + pièces jointes) dans l'historique. */
+export function snapshotNote(note: NoteRow) {
+  getDb()
+    .prepare(
+      "INSERT INTO note_versions (id, note_id, title, content_html, created_at, created_by, file_ids) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(newId(), note.id, note.title, note.content_html, nowIso(), note.updated_by, JSON.stringify(activeFileIds(note.id)));
+}
+
 export function listVersions(userId: string, noteId: string) {
   requireNote(userId, noteId, "read");
   return getDb()
@@ -433,12 +445,20 @@ export function listVersions(userId: string, noteId: string) {
 
 export function restoreVersion(userId: string, noteId: string, versionId: string): NoteDto {
   const { note } = requireNote(userId, noteId, "write");
-  const v = getDb().prepare("SELECT * FROM note_versions WHERE id = ? AND note_id = ?").get(versionId, noteId) as
-    | { title: string; content_html: string }
+  const db = getDb();
+  const v = db.prepare("SELECT * FROM note_versions WHERE id = ? AND note_id = ?").get(versionId, noteId) as
+    | { title: string; content_html: string; file_ids: string }
     | undefined;
   if (!v) throw notFound("Version introuvable");
   // Force l'archivage de l'état actuel avant de restaurer.
-  return updateNote(userId, noteId, { title: v.title, html: v.content_html, baseUpdatedAt: `${note.updated_at}-restore` });
+  const restored = updateNote(userId, noteId, { title: v.title, html: v.content_html, baseUpdatedAt: `${note.updated_at}-restore` });
+  // Pièces jointes de la version + images/fichiers cités dans son contenu : on les ressort de la « corbeille » des fichiers.
+  const ids = new Set<string>(JSON.parse(v.file_ids || "[]") as string[]);
+  for (const m of v.content_html.matchAll(/\/api\/files\/([0-9a-f-]{36})/g)) ids.add(m[1]);
+  for (const id of ids) {
+    db.prepare("UPDATE files SET deleted_at = NULL, note_id = ? WHERE id = ? AND owner_id = ?").run(noteId, id, note.owner_id);
+  }
+  return restored;
 }
 
 // ---------- Nettoyage (corbeille et historique de plus de 30 jours) ----------
@@ -450,6 +470,12 @@ export function purgeExpired(now = Date.now()) {
   const expired = db.prepare("SELECT id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?").all(trashLimit) as { id: string }[];
   for (const r of expired) purgeNote(r.id);
   const versions = db.prepare("DELETE FROM note_versions WHERE created_at < ?").run(versionLimit);
+  // Pièces jointes supprimées depuis plus de 30 jours : effacées pour de bon.
+  const oldFiles = db.prepare("SELECT id FROM files WHERE deleted_at IS NOT NULL AND deleted_at < ?").all(versionLimit) as { id: string }[];
+  for (const f of oldFiles) {
+    db.prepare("DELETE FROM files WHERE id = ?").run(f.id);
+    removeStoredFile(f.id);
+  }
   db.prepare("DELETE FROM sessions WHERE expires_at IS NOT NULL AND expires_at < ?").run(new Date(now).toISOString());
   return { notes: expired.length, versions: Number(versions.changes) };
 }

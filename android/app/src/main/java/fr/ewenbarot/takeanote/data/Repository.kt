@@ -246,6 +246,22 @@ class Repository private constructor(private val context: Context) {
         enqueue(PendingOp(kind = "trash", noteId = resolveId(noteId)))
     }
 
+    /** Envoie un fichier pour une note (connexion requise). Une note créée hors-ligne est d'abord envoyée. */
+    suspend fun upload(noteId: String, name: String, mime: String, bytes: ByteArray): UploadedFile {
+        var id = resolveId(noteId)
+        if (id.startsWith("temp-")) {
+            sync()
+            id = resolveId(noteId)
+            if (id.startsWith("temp-")) throw IOException("Connexion au serveur requise")
+        }
+        return api().uploadFile(id, name, mime, bytes)
+    }
+
+    suspend fun setColor(noteId: String, color: String?) {
+        api().patchColor(resolveId(noteId), color)
+        sync()
+    }
+
     suspend fun setPinned(noteId: String, pinned: Boolean) {
         api().patchNote(noteId, mapOf("pinned" to pinned))
         sync()

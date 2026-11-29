@@ -29,3 +29,6 @@ android/local.properties
 .idea/
 .vscode/
 *.log
+
+# Éditeur mobile généré par `npm run build:mobile-editor`
+android/app/src/main/assets/editor/editor.js
