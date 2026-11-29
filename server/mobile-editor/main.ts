@@ -100,13 +100,25 @@ function buildToolbar(bar: HTMLElement) {
   open.type = "button";
   open.id = "open-link";
   open.className = "pill";
-  open.innerHTML = `${svg("open")}<span>Ouvrir</span>`;
+  open.innerHTML = `${svg("open")}<span id="open-label">Ouvrir</span>`;
   open.addEventListener("mousedown", (ev) => ev.preventDefault());
   open.addEventListener("click", () => {
     const href = editor?.getAttributes("link").href as string | undefined;
     if (href) bridge.openLink(href);
   });
   bar.prepend(open);
+}
+
+/** Destination courte du lien : « example.org/page ». */
+function linkPreview(href: string): string {
+  if (href.startsWith("/api/files/")) return "pièce jointe";
+  try {
+    const u = new URL(href, "http://local");
+    const full = u.hostname.replace(/^www\./, "") + (u.pathname + u.search).replace(/\/$/, "");
+    return full.length > 30 ? `${full.slice(0, 28)}…` : full;
+  } catch {
+    return href.slice(0, 30);
+  }
 }
 
 function refreshToolbar() {
@@ -120,6 +132,8 @@ function refreshToolbar() {
     const show = editor.isActive("link");
     if (show && open.style.display !== "inline-flex") document.getElementById("toolbar")?.scrollTo({ left: 0 });
     open.style.display = show ? "inline-flex" : "none";
+    const label = document.getElementById("open-label");
+    if (show && label) label.textContent = linkPreview((editor.getAttributes("link").href as string) ?? "");
   }
 }
 

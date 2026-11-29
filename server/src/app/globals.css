@@ -252,6 +252,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .prose input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
 .prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
 
+.link-bubble {
+  position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 2px; max-width: 360px;
+  padding: 7px 11px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 13px;
+  box-shadow: var(--shadow); pointer-events: none;
+}
+.link-bubble .link-url { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-bubble .muted { color: #c9c7cf; font-size: 12px; }
+
 .attachments { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 12px; }
 .attachment { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .attachment a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

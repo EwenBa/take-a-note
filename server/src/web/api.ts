@@ -116,3 +116,18 @@ export const REPEAT_LABELS: Record<Reminder["repeat"], string> = {
   weekly: "Toutes les semaines",
   monthly: "Tous les mois",
 };
+
+/** Aperçu court de la destination d'un lien : « example.org/page » (ou « pièce jointe »). */
+export function linkPreview(href: string): string {
+  if (href.startsWith("/api/files/")) return "pièce jointe";
+  try {
+    const u = new URL(href, "http://local");
+    if (u.protocol === "mailto:") return href.slice(7);
+    const host = u.hostname.replace(/^www\./, "");
+    const path = (u.pathname + u.search).replace(/\/$/, "");
+    const full = host + path;
+    return full.length > 42 ? `${full.slice(0, 40)}…` : full;
+  } catch {
+    return href.length > 42 ? `${href.slice(0, 40)}…` : href;
+  }
+}

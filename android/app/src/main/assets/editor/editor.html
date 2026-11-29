@@ -47,7 +47,8 @@
     min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px;
   }
   #toolbar button.on { background: var(--soft); color: var(--accent-text); }
-  #toolbar button.pill { background: var(--accent); color: #fff; padding: 0 12px; font-size: 14px; font-weight: 600; display: none; }
+  #toolbar button.pill { background: var(--accent); color: #fff; padding: 0 12px; font-size: 14px; font-weight: 600; display: none; max-width: 70vw; }
+  #toolbar button.pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>

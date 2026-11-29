@@ -7,7 +7,7 @@ import { TaskList } from "@tiptap/extension-task-list";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, formatBytes, NOTE_COLORS, relative, type FileInfo, type Folder, type Note, type Reminder } from "./api";
+import { api, formatBytes, linkPreview, NOTE_COLORS, relative, type FileInfo, type Folder, type Note, type Reminder } from "./api";
 import { ConfirmDialog, HistoryDialog, ReminderDialog, ShareDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { useToast } from "./ui";
@@ -176,6 +176,27 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
   // Ctrl/Cmd + clic (ou clic molette) sur un lien : ouverture dans un nouvel onglet.
   // Intercepté à l'appui (phase de capture), avant l'éditeur : fiable sur Firefox comme sur Chrome.
   const contentRef = useRef<HTMLDivElement>(null);
+  // Survol d'un lien : petite bulle qui montre où il mène.
+  const [hoverLink, setHoverLink] = useState<{ href: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const dom = contentRef.current;
+    if (!dom) return;
+    const over = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement | null)?.closest("a");
+      const href = a?.getAttribute("href");
+      if (!a || !href) return setHoverLink(null);
+      const r = a.getBoundingClientRect();
+      const box = dom.getBoundingClientRect();
+      setHoverLink({ href, x: r.left - box.left, y: r.bottom - box.top + 6 });
+    };
+    const leave = () => setHoverLink(null);
+    dom.addEventListener("mouseover", over);
+    dom.addEventListener("mouseleave", leave);
+    return () => {
+      dom.removeEventListener("mouseover", over);
+      dom.removeEventListener("mouseleave", leave);
+    };
+  }, []);
   useEffect(() => {
     const dom = contentRef.current;
     if (!dom) return;
@@ -385,17 +406,24 @@ export function NoteEditor({ noteId, folders, onClose, onChanged }: Props) {
                   className="on"
                   style={{ paddingInline: 10, gap: 6, fontSize: 13 }}
                   onClick={() => window.open(editor.getAttributes("link").href as string, "_blank", "noopener,noreferrer")}
-                  title="Ouvrir le lien dans un nouvel onglet"
+                  title={`Ouvrir ${editor.getAttributes("link").href as string}`}
+                  aria-label={`Ouvrir le lien ${editor.getAttributes("link").href as string}`}
                 >
-                  Ouvrir le lien ↗
+                  ↗ {linkPreview((editor.getAttributes("link").href as string) ?? "")}
                 </button>
               )}
               <button type="button" onClick={() => imageInput.current?.click()} aria-label="Image" title="Image"><Icon name="image" /></button>
               <button type="button" onClick={() => fileInput.current?.click()} aria-label="Pièce jointe (25 Mo max)" title="Pièce jointe (25 Mo max)"><Icon name="attach" /></button>
             </div>
           )}
-          <div ref={contentRef}>
+          <div ref={contentRef} style={{ position: "relative" }}>
             <EditorContent editor={editor} />
+            {hoverLink && (
+              <div className="link-bubble" style={{ left: hoverLink.x, top: hoverLink.y }} role="tooltip">
+                <span className="link-url">↗ {linkPreview(hoverLink.href)}</span>
+                <span className="muted">{readOnly ? "clic pour ouvrir" : "Ctrl + clic pour ouvrir"}</span>
+              </div>
+            )}
           </div>
           <input ref={imageInput} type="file" accept="image/*" hidden onChange={async (e) => {
             const f = e.target.files?.[0];
