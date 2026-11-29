@@ -24,7 +24,8 @@ ENV NODE_ENV=production \
     APK_DIR=/app/apk \
     APP_VERSION=${APP_VERSION}
 
-RUN addgroup -S takeanote && adduser -S takeanote -G takeanote \
+# UID/GID 568 = utilisateur « apps » de TrueNAS : le dataset monté sur /data fonctionne sans réglage.
+RUN addgroup -S -g 568 takeanote && adduser -S -u 568 -G takeanote takeanote \
  && mkdir -p /data/uploads && chown -R takeanote:takeanote /data
 
 COPY --from=build --chown=takeanote:takeanote /app/.next/standalone ./

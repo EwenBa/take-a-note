@@ -41,6 +41,10 @@ Le détail complet est dans le [cahier des charges](docs/cahier-des-charges.md) 
 
 ## Installation sur TrueNAS SCALE
 
+**Recommandé : Custom App TrueNAS** → [docs/truenas.md](docs/truenas.md).
+
+Ou en ligne de commande avec `docker compose` :
+
 1. Créer un jeton GitHub **en lecture seule** (`read:packages`) et se connecter au registre :
    `docker login ghcr.io -u EwenBa` (mot de passe = le jeton)
 2. Copier [`docker-compose.yml`](docker-compose.yml) sur le TrueNAS et adapter le chemin du volume `./data`.
@@ -49,8 +53,7 @@ Le détail complet est dans le [cahier des charges](docs/cahier-des-charges.md) 
 5. Créer les comptes des proches dans **Administration**.
 6. Sur le téléphone : **Réglages → Appli Android → Télécharger l'APK**, l'installer, puis se connecter.
 
-> L'image n'est publiée sur GHCR qu'à partir de `main`. Sur `test`, la CI la construit sans la publier ;
-> l'APK de test se télécharge dans les artefacts du workflow **CI** (onglet Actions).
+> Images GHCR : `:latest` depuis `main`, `:test` depuis `test`. L'APK est aussi dans les artefacts du workflow **CI**.
 
 ## Données & sauvegarde
 
