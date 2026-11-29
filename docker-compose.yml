@@ -1,0 +1,35 @@
+# Take a NOTE — déploiement sur TrueNAS SCALE
+#
+# Avant le premier lancement (image privée) :
+#   docker login ghcr.io -u EwenBa   # mot de passe = jeton GitHub en lecture seule (read:packages)
+#
+# Toutes les données sont dans ./data (BDD + pièces jointes) : c'est le seul dossier à sauvegarder.
+
+services:
+  take-a-note:
+    image: ghcr.io/ewenba/take-a-note:latest
+    container_name: take-a-note
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Europe/Paris
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+
+  # Mises à jour automatiques, la nuit uniquement (4 h), seulement pour les conteneurs étiquetés.
+  watchtower:
+    image: containrrr/watchtower
+    container_name: take-a-note-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Identifiants GHCR créés par `docker login` (adapter le chemin si besoin)
+      - /root/.docker/config.json:/config.json:ro
+    environment:
+      - TZ=Europe/Paris
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_CLEANUP=true

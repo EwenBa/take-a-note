@@ -1,0 +1,9 @@
+node_modules
+.next
+data
+coverage
+*.log
+.env
+.env.*
+Dockerfile
+.dockerignore

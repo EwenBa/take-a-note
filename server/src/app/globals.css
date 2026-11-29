@@ -1,0 +1,73 @@
+/* Identité Take a NOTE — cahier des charges v1.0
+   Thème automatique (suit le système). Les choix clair / sombre manuels arrivent au jalon 2
+   via l'attribut data-theme sur <html>. */
+:root {
+  --coral: #e5553a;
+  --accent: #c73e25;
+  --on-accent: #ffffff;
+  --accent-text: #a8331d;
+  --soft: #fce6e0;
+  --ink: #1c1b22;
+
+  --bg: #f7f5f2;
+  --surface: #ffffff;
+  --border: #e6e4de;
+  --text: #1c1b22;
+  --muted: #5c5d63;
+
+  --font-ui: "Inter Variable", system-ui, sans-serif;
+  --font-brand: "Space Grotesk", var(--font-ui);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16151b;
+    --surface: #211f27;
+    --border: #34313c;
+    --text: #f2f0ed;
+    --muted: #aeacb4;
+    --accent-text: #ff9a83;
+    --soft: #3a2420;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #16151b;
+  --surface: #211f27;
+  --border: #34313c;
+  --text: #f2f0ed;
+  --muted: #aeacb4;
+  --accent-text: #ff9a83;
+  --soft: #3a2420;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent-text);
+}
+
+.wordmark {
+  font-family: var(--font-brand);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.wordmark strong {
+  font-weight: 700;
+}

@@ -6,7 +6,7 @@ J0 Socle ─► J1 Comptes ─► J2 Notes web ─► J3 Organisation & partage 
 
 | Jalon | Contenu | État |
 |---|---|---|
-| **J0 — Socle** | Squelette Next.js + TS, `/api/health`, config `/data`, Dockerfile, docker-compose, tests (Vitest), CI GitHub Actions (tests + image GHCR) | En cours |
+| **J0 — Socle** | Squelette Next.js + TS, `/api/health`, config `/data`, Dockerfile, docker-compose, tests (Vitest), CI GitHub Actions (tests + image GHCR) | Fait (branche test) |
 | **J1 — Comptes & sécurité** | Schéma SQLite, création du 1er compte = admin, connexion (Argon2), sessions web, 2FA TOTP facultative, jetons par appareil | À faire |
 | **J2 — Notes (web)** | CRUD notes, éditeur TipTap (checklists, images, PJ 25 Mo sans exécutables), corbeille 30 j, historique 30 j, thèmes clair/sombre/auto | À faire |
 | **J3 — Organisation & partage** | Dossiers, tags, épingles + couleurs, recherche plein texte, partage notes/dossiers (lecture/modif) | À faire |
