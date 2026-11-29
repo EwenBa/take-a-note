@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo Signet corail : feuille blanche, signet noir (zone sûre de l'icône adaptative : 66/108). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="24" android:translateY="24" android:scaleX="0.5" android:scaleY="0.5">
+        <path android:fillColor="#FFFFFF" android:pathData="M39,22H81A9,9 0 0,1 90,31V89A9,9 0 0,1 81,98H39A9,9 0 0,1 30,89V31A9,9 0 0,1 39,22Z" />
+        <path android:fillColor="#1C1B22" android:pathData="M66,22V54L75,47L84,54V22Z" />
+        <path android:fillColor="#F6C6B9" android:pathData="M43,62H77A3,3 0 0,1 77,68H43A3,3 0 0,1 43,62Z" />
+        <path android:fillColor="#F6C6B9" android:pathData="M43,75H67A3,3 0 0,1 67,81H43A3,3 0 0,1 43,75Z" />
+        <path android:fillColor="#F6C6B9" android:pathData="M43,88H57A3,3 0 0,1 57,94H43A3,3 0 0,1 43,88Z" />
+    </group>
+</vector>

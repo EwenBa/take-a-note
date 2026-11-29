@@ -21,6 +21,7 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     DATA_DIR=/data \
+    APK_DIR=/app/apk \
     APP_VERSION=${APP_VERSION}
 
 RUN addgroup -S takeanote && adduser -S takeanote -G takeanote \
@@ -28,6 +29,8 @@ RUN addgroup -S takeanote && adduser -S takeanote -G takeanote \
 
 COPY --from=build --chown=takeanote:takeanote /app/.next/standalone ./
 COPY --from=build --chown=takeanote:takeanote /app/.next/static ./.next/static
+# APK Android compilé par la CI (vide en local) : servi aux téléphones pour la mise à jour obligatoire.
+COPY --chown=takeanote:takeanote apk/ ./apk/
 
 USER takeanote
 VOLUME ["/data"]
