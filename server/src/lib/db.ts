@@ -129,6 +129,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE files ADD COLUMN deleted_at TEXT;
   ALTER TABLE note_versions ADD COLUMN file_ids TEXT NOT NULL DEFAULT '[]';
   `,
+  // v3 : nombre maximum de notes affichées sur la carte des liens
+  `
+  ALTER TABLE users ADD COLUMN map_limit INTEGER NOT NULL DEFAULT 500;
+  `,
 ];
 
 let instance: { db: DatabaseSync; file: string } | undefined;

@@ -13,6 +13,16 @@ Le MVP complet du cahier des charges v1.0 a été développé d'un bloc sur la b
 | Import / export & admin | Import Keep / Markdown, export MD + ZIP, PDF (impression), panneau admin | Fait |
 | Mise en prod | APK embarqué dans l'image, Watchtower la nuit, README d'installation | Fait — clé de signature à configurer |
 
+## v0.2 (cahier des charges validé le 02/12/2026)
+
+| Ajout | Contenu | État |
+|---|---|---|
+| Appli : ranger une note | Bouton « Changer de dossier » (ou toucher le dossier) : mes dossiers en arborescence, création d'un dossier sur place | Fait — **à tester sur téléphone** |
+| Widget « Dernière note » | Ma dernière note modifiée (web ou téléphone), comme le widget Note ; si elle est supprimée, la précédente | Fait — **à tester sur téléphone** |
+| Animations subtiles | Web : fondus / glissements 150–250 ms (cartes, éditeur, dialogues, toasts). Appli : transitions entre écrans, cartes animées. Coupées par « réduire les animations » | Fait |
+| Surbrillance | Mot recherché surligné dans le titre et l'aperçu des cartes (web + appli), sans tenir compte des accents | Fait |
+| Carte des liens (web) | Bouton « Carte » : dossiers, tags, titres cités, mots en commun (≥ 3, petits mots ignorés) ; survol = voisins, clic = ouvre, filtres ; limite réglable (500 par défaut) | Fait |
+
 ## À valider par Ewen
 
 - Installation sur le TrueNAS (`docker-compose.yml`) et création du compte admin.

@@ -16,12 +16,13 @@ export type User = {
   disabled: number;
   totp_enabled: number;
   theme: string;
+  map_limit: number;
   created_at: string;
 };
 
 export type AuthContext = { user: User; sessionId: string; kind: "web" | "device" };
 
-const USER_COLUMNS = "id, username, display_name, is_admin, disabled, totp_enabled, theme, created_at";
+const USER_COLUMNS = "id, username, display_name, is_admin, disabled, totp_enabled, theme, map_limit, created_at";
 
 // ---------- Mots de passe ----------
 

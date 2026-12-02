@@ -150,6 +150,14 @@ class Api(private val baseUrl: String, private val token: String?) {
         return json.decodeFromString(UploadResponse.serializer(), res).file
     }
 
+    suspend fun createFolder(name: String, parentId: String?): Folder {
+        val body = buildJsonObject {
+            put("name", name)
+            if (parentId != null) put("parentId", parentId)
+        }
+        return json.decodeFromString(FolderResponse.serializer(), send("POST", "/api/folders", body)).folder
+    }
+
     suspend fun patchColor(id: String, color: String?): Note {
         val body = buildJsonObject { put("color", color) }
         return json.decodeFromString(NoteResponse.serializer(), send("PATCH", "/api/notes/$id", body)).note

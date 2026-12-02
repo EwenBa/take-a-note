@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   back: "M15 5l-7 7 7 7",
   restore: "M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  map: "M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7.6 6l8.6 1.4M6.5 7l2 10M17.6 9l1 7M11 19h6",
 };
 
 export function Icon({ name, size = 18, label }: { name: keyof typeof PATHS | string; size?: number; label?: string }) {

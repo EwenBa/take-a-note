@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -169,41 +170,51 @@ class NoteWidget : GlanceAppWidget() {
                 }
                 return@provideContent
             }
-            // Toucher n'importe où ouvre la note ; seules les cases se cochent directement.
-            val open = openNote(context, note.id)
-            val blocks = HtmlBlocks.display(note.html)
-            Column(baseModifier.clickable(open)) {
-                Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(open), verticalAlignment = Alignment.CenterVertically) {
-                    if (note.pinned) {
-                        Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(W.accent)) {}
-                        Spacer(GlanceModifier.width(6.dp))
-                    }
-                    Text(note.title.ifBlank { "Sans titre" }, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 15.sp), maxLines = 2)
-                }
-                if (blocks.isEmpty()) {
-                    Text("Note vide", style = TextStyle(color = W.muted, fontSize = 13.sp), modifier = GlanceModifier.clickable(open))
-                }
-                LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(blocks.size) { i ->
-                        when (val b = blocks[i]) {
-                            is HtmlBlocks.VTask -> CheckBox(
-                                checked = b.checked,
-                                onCheckedChange = if (note.canEdit) actionRunCallback<ToggleTaskAction>(actionParametersOf(NOTE_KEY to note.id, INDEX_KEY to b.index)) else open,
-                                text = b.text,
-                                style = TextStyle(color = if (b.checked) W.muted else W.text, fontSize = 14.sp),
-                                colors = CheckboxDefaults.colors(checkedColor = W.accent, uncheckedColor = W.muted),
-                                maxLines = 3,
-                            )
-                            is HtmlBlocks.VHeading -> Text(b.text, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 14.sp),
-                                modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clickable(open))
-                            is HtmlBlocks.VText -> Text(b.text, style = TextStyle(color = W.text, fontSize = 13.sp),
-                                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open))
-                            is HtmlBlocks.VBullet -> Text(b.text, style = TextStyle(color = W.text, fontSize = 13.sp),
-                                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp).clickable(open))
-                            HtmlBlocks.VImage -> Text("Image", style = TextStyle(color = W.muted, fontSize = 12.sp),
-                                modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open))
-                        }
-                    }
+            NoteContent(context, note)
+        }
+    }
+}
+
+/** Contenu commun aux widgets « Note / checklist » et « Dernière note » : toute la note, cases cochables. */
+@Composable
+private fun NoteContent(context: Context, note: Note, label: String? = null) {
+    // Toucher n'importe où ouvre la note ; seules les cases se cochent directement.
+    val open = openNote(context, note.id)
+    val blocks = HtmlBlocks.display(note.html)
+    Column(baseModifier.clickable(open)) {
+        if (label != null) {
+            Text(label, style = TextStyle(color = W.accentText, fontWeight = FontWeight.Medium, fontSize = 11.sp),
+                modifier = GlanceModifier.padding(bottom = 2.dp).clickable(open))
+        }
+        Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(open), verticalAlignment = Alignment.CenterVertically) {
+            if (note.pinned) {
+                Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(W.accent)) {}
+                Spacer(GlanceModifier.width(6.dp))
+            }
+            Text(note.title.ifBlank { "Sans titre" }, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 15.sp), maxLines = 2)
+        }
+        if (blocks.isEmpty()) {
+            Text("Note vide", style = TextStyle(color = W.muted, fontSize = 13.sp), modifier = GlanceModifier.clickable(open))
+        }
+        LazyColumn(GlanceModifier.fillMaxSize()) {
+            items(blocks.size) { i ->
+                when (val b = blocks[i]) {
+                    is HtmlBlocks.VTask -> CheckBox(
+                        checked = b.checked,
+                        onCheckedChange = if (note.canEdit) actionRunCallback<ToggleTaskAction>(actionParametersOf(NOTE_KEY to note.id, INDEX_KEY to b.index)) else open,
+                        text = b.text,
+                        style = TextStyle(color = if (b.checked) W.muted else W.text, fontSize = 14.sp),
+                        colors = CheckboxDefaults.colors(checkedColor = W.accent, uncheckedColor = W.muted),
+                        maxLines = 3,
+                    )
+                    is HtmlBlocks.VHeading -> Text(b.text, style = TextStyle(color = W.text, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                        modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clickable(open))
+                    is HtmlBlocks.VText -> Text(b.text, style = TextStyle(color = W.text, fontSize = 13.sp),
+                        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open))
+                    is HtmlBlocks.VBullet -> Text(b.text, style = TextStyle(color = W.text, fontSize = 13.sp),
+                        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.dp).clickable(open))
+                    HtmlBlocks.VImage -> Text("Image", style = TextStyle(color = W.muted, fontSize = 12.sp),
+                        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(open))
                 }
             }
         }
@@ -212,6 +223,31 @@ class NoteWidget : GlanceAppWidget() {
 
 class NoteWidgetReceiver : SyncingReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NoteWidget()
+}
+
+// ---------- 2 bis. Dernière note (v0.2) ----------
+
+/** Ma dernière note modifiée (web ou téléphone), affichée comme le widget Note. Si elle est supprimée, la précédente. */
+class LastNoteWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val repo = Repository.get(context)
+        provideContent {
+            val data by repo.data.collectAsState()
+            val note = remember(data) { repo.lastNote() }
+            if (note == null) {
+                Column(baseModifier.clickable(openApp(context))) {
+                    Header(context, "Dernière note")
+                    Empty(if (repo.token == null) "Connecte-toi dans l'appli" else "Aucune note pour l'instant")
+                }
+                return@provideContent
+            }
+            NoteContent(context, note, label = "Dernière note")
+        }
+    }
+}
+
+class LastNoteWidgetReceiver : SyncingReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = LastNoteWidget()
 }
 
 // ---------- 3. Un dossier ----------
@@ -277,6 +313,7 @@ object WidgetUpdater {
         runCatching {
             PinnedWidget().updateAll(context)
             NoteWidget().updateAll(context)
+            LastNoteWidget().updateAll(context)
             FolderWidget().updateAll(context)
         }
     }

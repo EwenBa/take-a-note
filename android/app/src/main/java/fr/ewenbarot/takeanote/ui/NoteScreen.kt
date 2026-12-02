@@ -39,7 +39,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Folder
@@ -157,6 +159,7 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
     var showReminders by remember { mutableStateOf(false) }
     var showColors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showMove by remember { mutableStateOf(false) }
     var linkDialog by remember { mutableStateOf<String?>(null) }
     var uploading by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -252,6 +255,7 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
                             }
                             IconButton({ showColors = true }) { Icon(Icons.Default.Palette, "Couleur") }
                         }
+                        if (note.permission == "owner") IconButton({ showMove = true }) { Icon(Icons.AutoMirrored.Filled.DriveFileMove, "Changer de dossier") }
                         IconButton({ showReminders = true }) {
                             val has = data.reminders.any { it.noteId == note.id }
                             Icon(Icons.Default.Notifications, "Rappels", tint = if (has) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -282,7 +286,9 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
             val reminders = note?.let { n -> data.reminders.filter { it.noteId == n.id } }.orEmpty()
             if (folder != null || note?.tags?.isNotEmpty() == true || reminders.isNotEmpty()) {
                 FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    folder?.let { Chip(it.name, Icons.Default.Folder) }
+                    folder?.let { f ->
+                        Chip(f.name, Icons.Default.Folder, onClick = if (note?.permission == "owner") ({ showMove = true }) else null)
+                    }
                     note?.tags?.forEach { Chip("#$it") }
                     reminders.forEach { r ->
                         val t = runCatching { java.time.Instant.parse(r.dueAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.FRENCH)) }.getOrDefault("")
@@ -383,6 +389,7 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
         )
     }
 
+    if (showMove && note != null) MoveDialog(repo, note.id, note.folderId, onClose = { showMove = false })
     if (showReminders && note != null) ReminderDialog(repo, note.id, HtmlBlocks.tasks(html).map { it.text }, onClose = { showReminders = false })
     if (confirmDelete && note != null) {
         AlertDialog(
@@ -396,9 +403,10 @@ fun NoteScreen(repo: Repository, noteIdArg: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Chip(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, accent: Boolean = false) {
+private fun Chip(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, accent: Boolean = false, onClick: (() -> Unit)? = null) {
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -407,6 +415,110 @@ private fun Chip(text: String, icon: androidx.compose.ui.graphics.vector.ImageVe
             Spacer(Modifier.width(4.dp))
         }
         Text(text, style = MaterialTheme.typography.labelMedium, color = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+// ---------- Changer de dossier ----------
+
+/** Choix du dossier parmi MES dossiers (arborescence), avec création d'un nouveau dossier sur place. */
+@Composable
+private fun MoveDialog(repo: Repository, noteId: String, currentFolderId: String?, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val data by repo.data.collectAsState()
+    val me = data.user?.id
+    val mine = data.folders.filter { me == null || it.ownerId == me }
+    // Arborescence à plat : (dossier, profondeur)
+    val tree = remember(mine) {
+        val children = mine.groupBy { f -> f.parentId?.takeIf { p -> mine.any { it.id == p } } }
+        val out = mutableListOf<Pair<fr.ewenbarot.takeanote.data.Folder, Int>>()
+        fun walk(parent: String?, depth: Int) {
+            children[parent].orEmpty().sortedBy { it.name.lowercase() }.forEach { out += it to depth; walk(it.id, depth + 1) }
+        }
+        walk(null, 0)
+        out
+    }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var newParent by remember { mutableStateOf<String?>(null) }
+
+    fun move(folderId: String?) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                repo.moveNote(noteId, folderId)
+                onClose()
+            } catch (e: Exception) {
+                error = "Impossible de déplacer la note (connexion au serveur requise)"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (creating) "Nouveau dossier" else "Ranger dans…") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (creating) {
+                    OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Nom") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.size(8.dp))
+                    Text("Dans", style = MaterialTheme.typography.labelLarge)
+                    FolderOption("Racine (aucun dossier parent)", 0, newParent == null) { newParent = null }
+                    tree.forEach { (f, depth) -> FolderOption(f.name, depth, newParent == f.id) { newParent = f.id } }
+                } else {
+                    FolderOption("Aucun dossier", 0, currentFolderId == null) { move(null) }
+                    tree.forEach { (f, depth) -> FolderOption(f.name, depth, currentFolderId == f.id) { move(f.id) } }
+                    if (tree.isEmpty()) Text("Tu n'as pas encore de dossier.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+                    TextButton({ creating = true; newParent = null }) {
+                        Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Nouveau dossier")
+                    }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            if (creating) TextButton(
+                enabled = newName.isNotBlank() && !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val f = repo.createFolder(newName.trim(), newParent)
+                            busy = false
+                            move(f.id)
+                        } catch (e: Exception) {
+                            error = "Impossible de créer le dossier (connexion au serveur requise)"
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Créer et ranger") }
+            else TextButton(onClose) { Text("Fermer") }
+        },
+        dismissButton = { if (creating) TextButton({ creating = false }) { Text("Retour") } },
+    )
+}
+
+@Composable
+private fun FolderOption(name: String, depth: Int, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(start = (12 + depth * 18).dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Folder, null, Modifier.size(18.dp),
+            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Text(name, color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
 }
 

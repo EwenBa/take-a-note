@@ -12,6 +12,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,22 +59,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Écran affiché : connexion, mise à jour, liste ou une note (sert de clé aux transitions). */
+    private data class Screen(val loggedIn: Boolean, val updateRequired: Boolean, val note: String?)
+
     @Composable
     private fun App(repo: Repository, loggedIn: Boolean, updateRequired: Boolean) {
-        when {
-            !loggedIn -> LoginScreen(repo)
-            updateRequired -> UpdateScreen(repo)
-            openNote != null -> {
-                BackHandler { openNote = null }
-                NoteScreen(repo, openNote!!, onClose = { openNote = null })
+        // Transitions subtiles (fondu + léger glissement, ~220 ms). Compose suit le réglage
+        // « supprimer les animations » du téléphone (échelle d'animation à 0) : elles disparaissent alors.
+        AnimatedContent(
+            targetState = Screen(loggedIn, updateRequired, openNote),
+            transitionSpec = {
+                val opening = targetState.note != null && initialState.note == null
+                val closing = targetState.note == null && initialState.note != null
+                val shift = if (opening) 24 else if (closing) -24 else 0
+                (fadeIn(tween(220)) + slideInVertically(tween(220)) { shift }) togetherWith fadeOut(tween(150))
+            },
+            label = "screen",
+        ) { screen ->
+            when {
+                !screen.loggedIn -> LoginScreen(repo)
+                screen.updateRequired -> UpdateScreen(repo)
+                screen.note != null -> {
+                    BackHandler { openNote = null }
+                    NoteScreen(repo, screen.note, onClose = { openNote = null })
+                }
+                else -> NotesScreen(
+                    repo,
+                    onOpen = { openNote = it },
+                    onNew = { openNote = NEW_NOTE },
+                    onExactAlarmHint = ::openExactAlarmSettings,
+                    needsExactAlarm = needsExactAlarmPermission(),
+                )
             }
-            else -> NotesScreen(
-                repo,
-                onOpen = { openNote = it },
-                onNew = { openNote = NEW_NOTE },
-                onExactAlarmHint = ::openExactAlarmSettings,
-                needsExactAlarm = needsExactAlarmPermission(),
-            )
         }
     }
 

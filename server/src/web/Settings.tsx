@@ -10,6 +10,7 @@ type Device = { id: string; deviceName: string | null; appVersion: number | null
 export function SettingsPage({ user, onUser }: { user: User; onUser: (u: User) => void }) {
   const toast = useToast();
   const [displayName, setDisplayName] = useState(user.display_name);
+  const [mapLimit, setMapLimit] = useState(String(user.map_limit ?? 500));
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -112,6 +113,13 @@ export function SettingsPage({ user, onUser }: { user: User; onUser: (u: User) =
               <button key={k} role="radio" aria-checked={user.theme === k} className={`btn${user.theme === k ? " active" : ""}`} onClick={() => saveProfile({ theme: k })}>{label}</button>
             ))}
           </div>
+        </div>
+        <div className="row">
+          <label className="field" style={{ flex: 1, minWidth: 200 }}><span>Carte : notes affichées au maximum (10 à 5000)</span>
+            <input className="input" type="number" min={10} max={5000} step={10} value={mapLimit} onChange={(e) => setMapLimit(e.target.value)} />
+          </label>
+          <button className="btn" style={{ alignSelf: "flex-end" }} disabled={Number(mapLimit) === user.map_limit}
+            onClick={() => saveProfile({ mapLimit: Number(mapLimit) }).catch((e) => toast((e as Error).message))}>Enregistrer</button>
         </div>
       </section>
 

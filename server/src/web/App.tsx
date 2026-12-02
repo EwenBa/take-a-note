@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminPage } from "./Admin";
-import { api, relative, type Folder, type Note, type Tag, type User } from "./api";
+import { api, previewAround, relative, splitHighlight, type Folder, type Note, type Tag, type User } from "./api";
 import { LoginScreen, SetupScreen } from "./Auth";
 import { ConfirmDialog, PromptDialog, ShareDialog } from "./dialogs";
 import { Icon } from "./icons";
+import { MapView } from "./MapView";
 import { NoteEditor } from "./NoteEditor";
 import { SettingsPage } from "./Settings";
 import { Logo, ToastContext, Wordmark } from "./ui";
@@ -18,6 +19,7 @@ type View =
   | { kind: "trash" }
   | { kind: "folder"; id: string }
   | { kind: "tag"; name: string }
+  | { kind: "map" }
   | { kind: "settings" }
   | { kind: "admin" };
 
@@ -77,7 +79,7 @@ export default function App() {
 
 const TITLES: Record<string, string> = {
   all: "Toutes les notes", pinned: "Épinglées", reminders: "Avec rappel", shared: "Partagées avec moi",
-  trash: "Corbeille", settings: "Réglages", admin: "Administration",
+  trash: "Corbeille", map: "Carte", settings: "Réglages", admin: "Administration",
 };
 
 function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => void; onLogout: () => void }) {
@@ -91,8 +93,9 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
   const [loading, setLoading] = useState(true);
   const [folderDialog, setFolderDialog] = useState<{ mode: "create" | "rename" | "share" | "delete"; folder?: Folder; parentId?: string | null } | null>(null);
   const [emptyTrash, setEmptyTrash] = useState(false);
+  const [mapKey, setMapKey] = useState(0);
 
-  const isNotesView = !["settings", "admin"].includes(view.kind);
+  const isNotesView = !["settings", "admin", "map"].includes(view.kind);
 
   const loadSide = useCallback(async () => {
     const [f, t] = await Promise.all([api<{ folders: Folder[] }>("/api/folders"), api<{ tags: Tag[] }>("/api/tags")]);
@@ -205,6 +208,7 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
         {nav({ kind: "pinned" }, "pin", "Épinglées", view.kind === "pinned")}
         {nav({ kind: "reminders" }, "bell", "Rappels", view.kind === "reminders")}
         {nav({ kind: "shared" }, "share", "Partagées avec moi", view.kind === "shared")}
+        {nav({ kind: "map" }, "map", "Carte", view.kind === "map")}
 
         <div className="nav-section">Dossiers
           <button onClick={() => setFolderDialog({ mode: "create", parentId: null })} aria-label="Nouveau dossier" title="Nouveau dossier"><Icon name="plus" size={16} /></button>
@@ -261,6 +265,7 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
 
         {view.kind === "settings" && <SettingsPage user={user} onUser={onUser} />}
         {view.kind === "admin" && user.is_admin && <AdminPage />}
+        {view.kind === "map" && <MapView key={mapKey} onOpen={setOpenId} />}
 
         {isNotesView && (
           <>
@@ -273,9 +278,9 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
             ) : (
               <>
                 {pinned.length > 0 && others.length > 0 && view.kind !== "pinned" && <p className="nav-section" style={{ padding: 0 }}>Épinglées</p>}
-                {view.kind !== "pinned" && pinned.length > 0 && <NotesGrid notes={pinned} onOpen={setOpenId} />}
+                {view.kind !== "pinned" && pinned.length > 0 && <NotesGrid notes={pinned} q={q} onOpen={setOpenId} />}
                 {pinned.length > 0 && others.length > 0 && view.kind !== "pinned" && <p className="nav-section" style={{ padding: 0, marginTop: 24 }}>Autres</p>}
-                <NotesGrid notes={view.kind === "pinned" ? pinned : others} onOpen={setOpenId} />
+                <NotesGrid notes={view.kind === "pinned" ? pinned : others} q={q} onOpen={setOpenId} />
               </>
             )}
           </>
@@ -287,7 +292,7 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
           key={openId}
           noteId={openId}
           folders={folders}
-          onClose={() => { setOpenId(null); loadNotes(); loadSide(); }}
+          onClose={() => { setOpenId(null); loadNotes(); loadSide(); if (view.kind === "map") setMapKey((k) => k + 1); }}
           onChanged={onChanged}
         />
       )}
@@ -315,14 +320,20 @@ function Shell({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
   );
 }
 
-function NotesGrid({ notes, onOpen }: { notes: Note[]; onOpen: (id: string) => void }) {
+/** Texte avec les mots recherchés surlignés. */
+function Highlight({ text, q }: { text: string; q: string }) {
+  if (!q.trim()) return <>{text}</>;
+  return <>{splitHighlight(text, q).map((p, i) => (p.hit ? <mark key={i} className="hl">{p.text}</mark> : p.text))}</>;
+}
+
+function NotesGrid({ notes, q, onOpen }: { notes: Note[]; q: string; onOpen: (id: string) => void }) {
   if (notes.length === 0) return null;
   return (
     <div className="notes-grid">
       {notes.map((n) => (
         <button key={n.id} className={`note-card${n.color ? ` c-${n.color}` : ""}${n.pinned ? " pinned" : ""}`} onClick={() => onOpen(n.id)}>
-          <h3>{n.pinned && <span className="pin"><Icon name="pin" size={15} /></span>}{n.title || <span className="muted">Sans titre</span>}</h3>
-          {n.text && <p className="preview">{n.text.slice(0, 400)}</p>}
+          <h3>{n.pinned && <span className="pin"><Icon name="pin" size={15} /></span>}{n.title ? <span><Highlight text={n.title} q={q} /></span> : <span className="muted">Sans titre</span>}</h3>
+          {n.text && <p className="preview"><Highlight text={previewAround(n.text, q)} q={q} /></p>}
           <div className="meta">
             {n.permission !== "owner" && <span className="badge">{n.ownerName}</span>}
             {n.shared && n.permission === "owner" && <span className="badge"><Icon name="share" size={12} /> partagée</span>}

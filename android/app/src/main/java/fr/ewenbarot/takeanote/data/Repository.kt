@@ -181,6 +181,7 @@ class Repository private constructor(private val context: Context) {
                     Note(
                         id = op.noteId, title = op.title ?: "", html = op.html ?: "", text = HtmlBlocks.toText(op.html ?: ""),
                         folderId = op.folderId, updatedAt = Instant.now().toString(), ownerName = userName,
+                        ownerId = base.user?.id ?: "",
                     ),
                 ) + notes
                 "update" -> notes.map {
@@ -189,6 +190,9 @@ class Repository private constructor(private val context: Context) {
                         title = op.title ?: it.title,
                         html = op.html ?: it.html,
                         text = if (op.html != null) HtmlBlocks.toText(op.html) else it.text,
+                        // Heure locale de la modification : le widget « Dernière note » la suit tout de suite.
+                        // (La base envoyée au serveur reste celle de la 1re modification en attente, cf. enqueue.)
+                        updatedAt = Instant.ofEpochMilli(op.createdAt).toString(),
                     )
                 }
                 "trash" -> notes.filterNot { it.id == op.noteId }
@@ -260,6 +264,32 @@ class Repository private constructor(private val context: Context) {
     suspend fun setColor(noteId: String, color: String?) {
         api().patchColor(resolveId(noteId), color)
         sync()
+    }
+
+    /** Range une note dans un de mes dossiers (null = aucun dossier). Connexion requise. */
+    suspend fun moveNote(noteId: String, folderId: String?) {
+        var id = resolveId(noteId)
+        if (id.startsWith("temp-")) {
+            sync()
+            id = resolveId(noteId)
+            if (id.startsWith("temp-")) throw IOException("Connexion au serveur requise")
+        }
+        api().patchNote(id, mapOf("folderId" to folderId))
+        sync()
+    }
+
+    /** Crée un dossier à moi (à la racine ou dans un de mes dossiers). Connexion requise. */
+    suspend fun createFolder(name: String, parentId: String? = null): Folder {
+        val folder = api().createFolder(name, parentId)
+        sync()
+        return folder
+    }
+
+    /** Ma dernière note modifiée (sur le web ou le téléphone) — widget « Dernière note ». */
+    fun lastNote(): Note? {
+        val d = _data.value
+        val me = d.user?.id
+        return d.notes.filter { me == null || it.ownerId == me || it.ownerId.isEmpty() }.maxByOrNull { it.updatedAt }
     }
 
     suspend fun setPinned(noteId: String, pinned: Boolean) {

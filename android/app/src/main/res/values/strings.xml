@@ -4,9 +4,11 @@
     <string name="widget_pinned">Notes épinglées</string>
     <string name="widget_note">Note / checklist</string>
     <string name="widget_folder">Dossier</string>
+    <string name="widget_last">Dernière note</string>
     <string name="widget_quick">Note rapide</string>
     <string name="widget_pinned_desc">Tes notes épinglées</string>
     <string name="widget_note_desc">Une note ou une checklist à cocher</string>
+    <string name="widget_last_desc">Ta dernière note modifiée, sur le web ou le téléphone</string>
     <string name="widget_folder_desc">Les notes d\'un dossier</string>
     <string name="widget_quick_desc">Créer une note en un geste</string>
     <string name="widget_loading">Chargement…</string>

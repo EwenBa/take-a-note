@@ -8,6 +8,7 @@ export type User = {
   is_admin: number;
   totp_enabled: number;
   theme: "auto" | "light" | "dark";
+  map_limit: number;
 };
 
 export type Permission = "owner" | "write" | "read";
@@ -130,4 +131,49 @@ export function linkPreview(href: string): string {
   } catch {
     return href.length > 42 ? `${href.slice(0, 40)}…` : href;
   }
+}
+
+/** Découpe un texte en morceaux { text, hit } selon les mots recherchés (sans tenir compte des accents ni de la casse). */
+export function splitHighlight(text: string, query: string): { text: string; hit: boolean }[] {
+  const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const words = query.split(/\s+/).map((w) => fold(w.replace(/"/g, ""))).filter(Boolean);
+  if (!words.length || !text) return [{ text, hit: false }];
+  // Index caractère par caractère entre le texte replié et l'original (les accents décomposés sont retirés).
+  let folded = "";
+  const map: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const f = fold(text[i]);
+    for (let k = 0; k < f.length; k++) {
+      folded += f[k];
+      map.push(i);
+    }
+  }
+  const marks = new Array<boolean>(text.length).fill(false);
+  for (const w of words) {
+    // Comme la recherche plein texte : le mot doit commencer un mot du texte (préfixe).
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gu");
+    for (const m of folded.matchAll(re)) {
+      const start = m.index! + m[1].length;
+      for (let k = start; k < start + m[2].length; k++) marks[map[k]] = true;
+    }
+  }
+  const out: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = out[out.length - 1];
+    if (last && last.hit === marks[i]) last.text += text[i];
+    else out.push({ text: text[i], hit: marks[i] });
+  }
+  return out;
+}
+
+/** Aperçu d'une note : le début, ou un extrait autour du premier mot trouvé s'il est plus loin. */
+export function previewAround(text: string, query: string, max = 400): string {
+  if (text.length <= max || !query.trim()) return text.slice(0, max);
+  const first = splitHighlight(text, query).reduce<{ pos: number; found: number }>(
+    (acc, part) => (acc.found < 0 && part.hit ? { pos: acc.pos, found: acc.pos } : { pos: acc.pos + part.text.length, found: acc.found }),
+    { pos: 0, found: -1 },
+  ).found;
+  if (first < max - 60) return text.slice(0, max);
+  const start = Math.max(0, first - 80);
+  return `…${text.slice(start, start + max)}`;
 }

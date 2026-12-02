@@ -60,6 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -70,6 +73,7 @@ import fr.ewenbarot.takeanote.BuildConfig
 import fr.ewenbarot.takeanote.Updater
 import fr.ewenbarot.takeanote.data.ApiException
 import fr.ewenbarot.takeanote.data.Note
+import fr.ewenbarot.takeanote.data.Highlight
 import fr.ewenbarot.takeanote.data.Repository
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -232,7 +236,7 @@ fun NotesScreen(repo: Repository, onOpen: (String) -> Unit, onNew: () -> Unit, o
             is Filter.InFolder -> n.folderId == f.id
         }
     }.filter { n ->
-        query.isBlank() || n.title.contains(query, true) || n.text.contains(query, true) || n.tags.any { it.contains(query, true) }
+        query.isBlank() || Highlight.matches(n.title, query) || Highlight.matches(n.text, query) || n.tags.any { Highlight.matches(it, query) }
     }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
 
     Scaffold(
@@ -283,7 +287,7 @@ fun NotesScreen(repo: Repository, onOpen: (String) -> Unit, onNew: () -> Unit, o
                 }
             } else {
                 LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(notes, key = { it.id }) { n -> NoteCard(n, dark) { onOpen(n.id) } }
+                    items(notes, key = { it.id }) { n -> NoteCard(n, dark, query, Modifier.animateItem()) { onOpen(n.id) } }
                 }
             }
         }
@@ -313,20 +317,21 @@ private fun Banner(text: String, onClick: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun NoteCard(n: Note, dark: Boolean, onClick: () -> Unit) {
+private fun NoteCard(n: Note, dark: Boolean, query: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val bg = noteColor(n.color, dark) ?: MaterialTheme.colorScheme.surface
     val border = if (n.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val hl = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
             .border(if (n.pinned) 2.dp else 1.dp, border, RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (n.pinned) Icon(Icons.Default.PushPin, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             if (n.pinned) Spacer(Modifier.width(6.dp))
-            Text(n.title.ifBlank { "Sans titre" }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(highlighted(n.title.ifBlank { "Sans titre" }, query, hl), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (n.text.isNotBlank()) Text(n.text, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+        if (n.text.isNotBlank()) Text(highlighted(Highlight.preview(n.text, query), query, hl), maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         val meta = buildList {
             if (n.permission != "owner") add(n.ownerName)
@@ -335,4 +340,10 @@ private fun NoteCard(n: Note, dark: Boolean, onClick: () -> Unit) {
         }
         if (meta.isNotEmpty()) Text(meta.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Texte avec la recherche surlignée (fond corail doux). */
+private fun highlighted(text: String, query: String, style: SpanStyle): AnnotatedString = buildAnnotatedString {
+    append(text)
+    if (query.isNotBlank()) Highlight.ranges(text, query).forEach { addStyle(style, it.first, it.last + 1) }
 }
