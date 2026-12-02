@@ -1,42 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, relative } from "./api";
 import { Icon } from "./icons";
+import { LINK_COLORS, MapEngine, nodeColor, type GLink, type GNode, type Graph, type LinkKind } from "./mapEngine";
 
-/** Carte des liens (v0.2) : graphe force-dirigé dessiné sur un canvas, sans dépendance. */
+/**
+ * Carte des liens (v0.2, refonte) : carte intégrée aux couleurs de l'appli,
+ * recherche d'une note, filtres, panneau d'aperçu au clic, zoom / recentrer, nœuds déplaçables.
+ */
 
-type Kind = "note" | "folder" | "tag";
-type LinkKind = "folder" | "tag" | "title" | "keyword";
-type GNode = { id: string; kind: Kind; label: string; color?: string | null; foreign?: boolean; degree: number };
-type GLink = { source: string; target: string; kind: LinkKind; weight?: number };
-type Graph = { nodes: GNode[]; links: GLink[]; total: number; limit: number };
-
-type SimNode = GNode & { x: number; y: number; vx: number; vy: number; r: number };
-type SimLink = { s: SimNode; t: SimNode; kind: LinkKind };
-
-const NOTE_COLORS: Record<string, string> = {
-  coral: "#e5553a", yellow: "#d9a400", green: "#2f9e5b", teal: "#1a9c8f",
-  blue: "#3b78e7", purple: "#8458d6", pink: "#d6498a", gray: "#8a8790",
-};
-const KIND_COLORS: Record<Kind, string> = { note: "#e5553a", folder: "#3b78e7", tag: "#2f9e5b" };
-const LINK_INFO: Record<LinkKind, { label: string; color: string; dash?: number[] }> = {
-  folder: { label: "Dossiers", color: "#3b78e7" },
-  tag: { label: "Tags", color: "#2f9e5b" },
-  title: { label: "Titres cités", color: "#e5553a" },
-  keyword: { label: "Mots en commun", color: "#8458d6", dash: [4, 4] },
-};
-
-const radius = (degree: number) => Math.min(24, 5 + Math.sqrt(degree) * 2.4);
-const nodeColor = (n: GNode) => (n.kind === "note" && n.color ? NOTE_COLORS[n.color] ?? KIND_COLORS.note : KIND_COLORS[n.kind]);
+const LINK_LABELS: Record<LinkKind, string> = { folder: "Dossiers", tag: "Tags", title: "Titres cités", keyword: "Mots en commun" };
+const KINDS = Object.keys(LINK_LABELS) as LinkKind[];
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export function MapView({ onOpen }: { onOpen: (noteId: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<MapEngine | null>(null);
   const [graph, setGraph] = useState<Graph | null>(null);
   const [error, setError] = useState("");
   const [filters, setFilters] = useState<Record<LinkKind, boolean>>({ folder: true, tag: true, title: true, keyword: true });
-  const [hoverLabel, setHoverLabel] = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const onOpenRef = useRef(onOpen);
   useEffect(() => {
     onOpenRef.current = onOpen;
@@ -46,330 +32,284 @@ export function MapView({ onOpen }: { onOpen: (noteId: string) => void }) {
     api<Graph>("/api/graph").then(setGraph).catch((e) => setError((e as Error).message));
   }, []);
 
+  // Le moteur est créé une fois par graphe ; les filtres lui sont passés ensuite.
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!graph || !canvas || !wrap) return;
-    const ctx = canvas.getContext("2d")!;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // --- Données de simulation (seulement les nœuds reliés par un lien affiché, + notes isolées) ---
-    const visibleLinks = graph.links.filter((l) => filters[l.kind]);
-    const used = new Set<string>();
-    for (const l of visibleLinks) {
-      used.add(l.source);
-      used.add(l.target);
-    }
-    const n0 = graph.nodes.filter((n) => n.kind === "note" || used.has(n.id));
-    const spread = Math.sqrt(n0.length) * 40;
-    const nodes: SimNode[] = n0.map((n, i) => {
-      const a = i * 2.399963; // spirale de Fibonacci : départ régulier, pas de hasard
-      const d = spread * Math.sqrt((i + 0.5) / n0.length);
-      return { ...n, x: Math.cos(a) * d, y: Math.sin(a) * d, vx: 0, vy: 0, r: radius(n.degree) };
-    });
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    const links: SimLink[] = visibleLinks
-      .map((l) => ({ s: byId.get(l.source)!, t: byId.get(l.target)!, kind: l.kind }))
-      .filter((l) => l.s && l.t);
-    const neighbors = new Map<string, Set<string>>();
-    for (const l of links) {
-      if (!neighbors.has(l.s.id)) neighbors.set(l.s.id, new Set());
-      if (!neighbors.has(l.t.id)) neighbors.set(l.t.id, new Set());
-      neighbors.get(l.s.id)!.add(l.t.id);
-      neighbors.get(l.t.id)!.add(l.s.id);
-    }
-
-    // --- Vue (pan / zoom) ---
-    let scale = 1;
-    let ox = 0;
-    let oy = 0;
-    let hover: SimNode | null = null;
-    let alpha = 1;
-    let raf = 0;
-    let dpr = 1;
-    let w = 0;
-    let h = 0;
-
-    const resize = () => {
-      dpr = window.devicePixelRatio || 1;
-      w = wrap.clientWidth;
-      h = wrap.clientHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
-      draw();
-    };
-
-    const tick = () => {
-      const k = 0.08 * alpha;
-      // Répulsion (O(n²), suffisant jusqu'à quelques milliers de nœuds)
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          let dx = a.x - b.x;
-          let dy = a.y - b.y;
-          let d2 = dx * dx + dy * dy;
-          if (d2 === 0) {
-            dx = 0.1;
-            dy = 0.1;
-            d2 = 0.02;
-          }
-          if (d2 > 250_000) continue;
-          const f = (900 * k) / d2;
-          a.vx += dx * f;
-          a.vy += dy * f;
-          b.vx -= dx * f;
-          b.vy -= dy * f;
-        }
-      }
-      // Ressorts
-      for (const l of links) {
-        const dx = l.t.x - l.s.x;
-        const dy = l.t.y - l.s.y;
-        const d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const rest = l.kind === "keyword" ? 90 : 60;
-        const f = ((d - rest) / d) * 0.06 * alpha;
-        l.s.vx += dx * f;
-        l.s.vy += dy * f;
-        l.t.vx -= dx * f;
-        l.t.vy -= dy * f;
-      }
-      // Gravité vers le centre + amortissement
-      for (const n of nodes) {
-        n.vx -= n.x * 0.004 * alpha;
-        n.vy -= n.y * 0.004 * alpha;
-        n.vx *= 0.6;
-        n.vy *= 0.6;
-        n.x += n.vx;
-        n.y += n.vy;
-      }
-      alpha *= 0.985;
-    };
-
-    const fit = () => {
-      if (!nodes.length) return;
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const n of nodes) {
-        minX = Math.min(minX, n.x - n.r);
-        minY = Math.min(minY, n.y - n.r);
-        maxX = Math.max(maxX, n.x + n.r);
-        maxY = Math.max(maxY, n.y + n.r);
-      }
-      scale = Math.min(2, Math.min(w / (maxX - minX + 80), h / (maxY - minY + 80)));
-      ox = w / 2 - ((minX + maxX) / 2) * scale;
-      oy = h / 2 - ((minY + maxY) / 2) * scale;
-    };
-
-    function draw() {
-      const css = getComputedStyle(document.documentElement);
-      const text = css.getPropertyValue("--text").trim() || "#1c1b22";
-      const surface = css.getPropertyValue("--surface").trim() || "#fff";
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      ctx.translate(ox, oy);
-      ctx.scale(scale, scale);
-      const focus = hover ? neighbors.get(hover.id) ?? new Set<string>() : null;
-      const lit = (n: SimNode) => !focus || n === hover || focus.has(n.id);
-
-      for (const l of links) {
-        const on = !focus || l.s === hover || l.t === hover;
-        const info = LINK_INFO[l.kind];
-        ctx.globalAlpha = on ? (focus ? 0.9 : 0.35) : 0.06;
-        ctx.strokeStyle = info.color;
-        ctx.lineWidth = (on && focus ? 2 : 1) / Math.sqrt(scale);
-        ctx.setLineDash(info.dash ? info.dash.map((d) => d / scale) : []);
-        ctx.beginPath();
-        ctx.moveTo(l.s.x, l.s.y);
-        ctx.lineTo(l.t.x, l.t.y);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      for (const n of nodes) {
-        ctx.globalAlpha = lit(n) ? 1 : 0.15;
-        ctx.fillStyle = nodeColor(n);
-        ctx.beginPath();
-        if (n.kind === "folder") ctx.roundRect(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2, n.r * 0.35);
-        else if (n.kind === "tag") {
-          ctx.moveTo(n.x, n.y - n.r * 1.15);
-          ctx.lineTo(n.x + n.r * 1.15, n.y);
-          ctx.lineTo(n.x, n.y + n.r * 1.15);
-          ctx.lineTo(n.x - n.r * 1.15, n.y);
-          ctx.closePath();
-        } else ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        if (n.foreign) {
-          // Note ou dossier de quelqu'un d'autre : contour pointillé, intérieur clair
-          ctx.fillStyle = surface;
-          ctx.fill();
-          ctx.strokeStyle = nodeColor(n);
-          ctx.lineWidth = 2.2;
-          ctx.setLineDash([3, 2.5]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        } else ctx.fill();
-        if (n === hover) {
-          ctx.strokeStyle = text;
-          ctx.lineWidth = 2 / scale;
-          ctx.stroke();
-        }
-      }
-
-      // Étiquettes : nœud survolé et ses voisins, gros nœuds, ou tout quand on zoome
-      ctx.font = `${12 / scale}px Inter Variable, system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      for (const n of nodes) {
-        const show = focus ? lit(n) : scale > 1.3 || n.r > 12;
-        if (!show) continue;
-        ctx.globalAlpha = 1;
-        const label = n.label.length > 32 ? `${n.label.slice(0, 30)}…` : n.label;
-        ctx.lineWidth = 3 / scale;
-        ctx.strokeStyle = surface;
-        ctx.strokeText(label, n.x, n.y + n.r + 3 / scale);
-        ctx.fillStyle = text;
-        ctx.fillText(label, n.x, n.y + n.r + 3 / scale);
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    const loop = () => {
-      tick();
-      tick();
-      if (alpha > 0.4) fit();
-      draw();
-      if (alpha > 0.02) raf = requestAnimationFrame(loop);
-    };
-
-    resize();
-    if (reduced || nodes.length > 1500) {
-      // Pas d'animation : on calcule la disposition d'un coup puis on dessine.
-      while (alpha > 0.02) tick();
-      fit();
-      draw();
-    } else {
-      raf = requestAnimationFrame(loop);
-    }
-
-    // --- Interactions ---
-    const toWorld = (e: { clientX: number; clientY: number }) => {
-      const rect = canvas.getBoundingClientRect();
-      return { x: (e.clientX - rect.left - ox) / scale, y: (e.clientY - rect.top - oy) / scale };
-    };
-    const pick = (e: MouseEvent) => {
-      const p = toWorld(e);
-      let best: SimNode | null = null;
-      let bestD = Infinity;
-      for (const n of nodes) {
-        const d = Math.hypot(n.x - p.x, n.y - p.y);
-        if (d < n.r + 4 / scale && d < bestD) {
-          best = n;
-          bestD = d;
-        }
-      }
-      return best;
-    };
-    let drag: { x: number; y: number; ox: number; oy: number; moved: boolean } | null = null;
-    const onDown = (e: MouseEvent) => {
-      drag = { x: e.clientX, y: e.clientY, ox, oy, moved: false };
-    };
-    const onMove = (e: MouseEvent) => {
-      if (!drag && e.target !== canvas) return;
-      if (drag) {
-        const dx = e.clientX - drag.x;
-        const dy = e.clientY - drag.y;
-        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-        if (drag.moved) {
-          ox = drag.ox + dx;
-          oy = drag.oy + dy;
-          draw();
-          return;
-        }
-      }
-      const n = pick(e);
-      if (n !== hover) {
-        hover = n;
-        canvas.style.cursor = n?.kind === "note" ? "pointer" : n ? "default" : "grab";
-        setHoverLabel(n ? `${n.label} · ${n.degree} lien${n.degree > 1 ? "s" : ""}` : null);
-        draw();
-      }
-    };
-    const onUp = (e: MouseEvent) => {
-      const wasDrag = drag?.moved;
-      drag = null;
-      if (wasDrag || e.target !== canvas) return;
-      const n = pick(e);
-      if (n?.kind === "note") onOpenRef.current(n.id.slice(2));
-    };
-    const onLeave = () => {
-      drag = null;
-      if (hover) {
-        hover = null;
-        setHoverLabel(null);
-        draw();
-      }
-    };
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const next = Math.min(6, Math.max(0.1, scale * Math.exp(-e.deltaY * 0.0015)));
-      ox = mx - ((mx - ox) / scale) * next;
-      oy = my - ((my - oy) / scale) * next;
-      scale = next;
-      alpha = Math.min(alpha, 0.39); // l'utilisateur a pris la main : plus de recadrage auto
-      draw();
-    };
-
-    canvas.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    canvas.addEventListener("pointerleave", onLeave);
-    canvas.addEventListener("wheel", onWheel, { passive: false });
-    const ro = new ResizeObserver(resize);
-    ro.observe(wrap);
+    if (!graph || !canvasRef.current || !wrapRef.current) return;
+    const engine = new MapEngine(
+      canvasRef.current,
+      wrapRef.current,
+      graph,
+      { onHover: setHoverId, onSelect: setSelectedId, onOpen: (id) => onOpenRef.current(id) },
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+    engineRef.current = engine;
     return () => {
-      cancelAnimationFrame(raf);
-      canvas.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      canvas.removeEventListener("pointerleave", onLeave);
-      canvas.removeEventListener("wheel", onWheel);
-      ro.disconnect();
+      engine.destroy();
+      engineRef.current = null;
     };
-  }, [graph, filters]);
+  }, [graph]);
+
+  useEffect(() => {
+    engineRef.current?.setFilters(filters);
+  }, [filters]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && selectedId && !(e.target instanceof HTMLInputElement)) {
+        setSelectedId(null);
+        engineRef.current?.select(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId]);
+
+  const index = useMemo(() => {
+    const nodes = new Map<string, GNode>();
+    const links = new Map<string, GLink[]>();
+    for (const n of graph?.nodes ?? []) nodes.set(n.id, n);
+    for (const l of graph?.links ?? []) {
+      for (const k of [l.source, l.target]) {
+        if (!links.has(k)) links.set(k, []);
+        links.get(k)!.push(l);
+      }
+    }
+    return { nodes, links };
+  }, [graph]);
+
+  const counts = useMemo(() => {
+    const c: Record<LinkKind, number> = { folder: 0, tag: 0, title: 0, keyword: 0 };
+    for (const l of graph?.links ?? []) c[l.kind]++;
+    return c;
+  }, [graph]);
 
   if (error) return <p className="error">{error}</p>;
-  const counts = graph ? (Object.keys(LINK_INFO) as LinkKind[]).map((k) => graph.links.filter((l) => l.kind === k).length) : [];
-  const shown = graph?.nodes.filter((n) => n.kind === "note").length ?? 0;
+  const notesShown = graph?.nodes.filter((n) => n.kind === "note").length ?? 0;
+  const linksShown = graph?.links.filter((l) => filters[l.kind]).length ?? 0;
+  const selected = selectedId ? index.nodes.get(selectedId) ?? null : null;
+  const hovered = hoverId && hoverId !== selectedId ? index.nodes.get(hoverId) ?? null : null;
+  const focus = (id: string) => engineRef.current?.focus(id);
 
   return (
     <div className="map-page fade-in">
-      <div className="map-toolbar">
-        {(Object.keys(LINK_INFO) as LinkKind[]).map((k, i) => (
-          <label key={k} className={`map-filter${filters[k] ? " on" : ""}`}>
-            <input type="checkbox" checked={filters[k]} onChange={(e) => setFilters((f) => ({ ...f, [k]: e.target.checked }))} />
-            <span className="dot" style={{ background: LINK_INFO[k].color }} /> {LINK_INFO[k].label}
-            {graph && <span className="muted small-text">{counts[i]}</span>}
-          </label>
-        ))}
-        <span className="map-legend muted small-text">
-          <span className="shape note" /> note <span className="shape folder" /> dossier <span className="shape tag" /> tag <span className="shape foreign" /> partagée avec moi
-        </span>
+      <div className={`map-shell${selected ? " with-panel" : ""}`}>
+        <div className="map-stage" ref={wrapRef}>
+          <canvas ref={canvasRef} aria-label="Carte des liens entre les notes" />
+
+          <div className="map-top">
+            <MapSearch nodes={graph?.nodes ?? []} onPick={focus} />
+            <div className="map-filters" role="group" aria-label="Types de liens affichés">
+              {KINDS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`map-chip${filters[k] ? " on" : ""}`}
+                  aria-pressed={filters[k]}
+                  onClick={() => setFilters((f) => ({ ...f, [k]: !f[k] }))}
+                  title={filters[k] ? `Masquer les liens « ${LINK_LABELS[k]} »` : `Afficher les liens « ${LINK_LABELS[k]} »`}
+                >
+                  <span className={`swatch-line ${k}`} style={{ "--c": LINK_COLORS[k] } as React.CSSProperties} />
+                  {LINK_LABELS[k]}
+                  <span className="count">{counts[k]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {hovered && (
+            <div className="map-hovercard">
+              <NodeBadge node={hovered} />
+              <strong>{hovered.label}</strong>
+              <span className="muted">· {hovered.degree} lien{hovered.degree > 1 ? "s" : ""}</span>
+            </div>
+          )}
+
+          <div className="map-bottom">
+            <div className="map-legend">
+              <span><i className="lg note" />Note</span>
+              <span><i className="lg folder" />Dossier</span>
+              <span><i className="lg tag" />Tag</span>
+              <span><i className="lg foreign" />Partagée avec moi</span>
+              {graph && (
+                <span className="muted" title={graph.total > notesShown ? "Les notes les plus récentes sont affichées · limite réglable dans Réglages" : undefined}>
+                  {notesShown}
+                  {graph.total > notesShown ? ` / ${graph.total}` : ""} notes · {linksShown} liens
+                </span>
+              )}
+            </div>
+            <div className="map-zoom" role="group" aria-label="Vue">
+              <button type="button" onClick={() => engineRef.current?.zoomBy(1.3)} title="Zoomer" aria-label="Zoomer"><Icon name="plus" size={18} /></button>
+              <button type="button" onClick={() => engineRef.current?.zoomBy(1 / 1.3)} title="Dézoomer" aria-label="Dézoomer"><Icon name="minus" size={18} /></button>
+              <button type="button" onClick={() => engineRef.current?.fit()} title="Recentrer" aria-label="Recentrer"><Icon name="fit" size={18} /></button>
+              <button type="button" onClick={() => engineRef.current?.reset()} title="Réorganiser (libère les nœuds déplacés)" aria-label="Réorganiser"><Icon name="shuffle" size={18} /></button>
+            </div>
+          </div>
+
+          {!graph && <div className="map-empty"><Icon name="map" size={36} /><p>Calcul de la carte…</p></div>}
+          {graph && notesShown === 0 && <div className="map-empty"><Icon name="map" size={36} /><p>Aucune note à relier pour l&apos;instant.</p></div>}
+        </div>
+
+        {selected && (
+          <NodePanel
+            key={selected.id}
+            node={selected}
+            links={(index.links.get(selected.id) ?? []).filter((l) => filters[l.kind])}
+            nodes={index.nodes}
+            onFocus={focus}
+            onOpen={(id) => onOpenRef.current(id)}
+            onClose={() => {
+              setSelectedId(null);
+              engineRef.current?.select(null);
+            }}
+          />
+        )}
       </div>
-      {graph && graph.total > shown && (
-        <p className="muted small-text" style={{ margin: 0 }}>
-          {shown} notes affichées sur {graph.total} (les plus récentes). La limite se règle dans Réglages.
-        </p>
-      )}
-      <div className="map-canvas" ref={wrapRef}>
-        {!graph && <div className="empty"><Icon name="map" size={40} /><p>Calcul de la carte…</p></div>}
-        {graph && shown === 0 && <div className="empty"><Icon name="map" size={40} /><p>Aucune note à relier pour l&apos;instant.</p></div>}
-        <canvas ref={canvasRef} aria-label="Carte des liens entre les notes" />
-        {hoverLabel && <div className="map-tip">{hoverLabel}</div>}
-      </div>
+      <p className="map-hint muted">Clic : aperçu · double-clic : ouvrir · glisser un point pour le déplacer · glisser le fond pour se déplacer · molette : zoom</p>
     </div>
+  );
+}
+
+function NodeBadge({ node }: { node: Pick<GNode, "kind" | "color" | "foreign"> }) {
+  return <i className={`node-badge ${node.kind}${node.foreign ? " foreign" : ""}`} style={{ "--c": nodeColor(node) } as React.CSSProperties} />;
+}
+
+/** Recherche d'une note / d'un dossier / d'un tag : la carte se centre dessus. */
+function MapSearch({ nodes, onPick }: { nodes: GNode[]; onPick: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const results = useMemo(() => {
+    const f = fold(q.trim());
+    if (!f) return [];
+    return nodes
+      .filter((n) => fold(n.label).includes(f))
+      .sort((a, b) => Number(fold(b.label).startsWith(f)) - Number(fold(a.label).startsWith(f)) || b.degree - a.degree)
+      .slice(0, 8);
+  }, [q, nodes]);
+  const pick = (n: GNode) => {
+    onPick(n.id);
+    setQ("");
+    setOpen(false);
+  };
+  return (
+    <div className="map-search">
+      <Icon name="search" size={16} />
+      <input
+        value={q}
+        placeholder="Trouver une note, un dossier, un tag…"
+        aria-label="Trouver sur la carte"
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => Math.min(results.length - 1, a + 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(0, a - 1));
+          } else if (e.key === "Enter" && results[active]) pick(results[active]);
+          else if (e.key === "Escape") {
+            setQ("");
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
+      />
+      {open && q.trim() && (
+        <div className="map-results" role="listbox">
+          {results.length === 0 && <div className="empty-row muted">Rien trouvé</div>}
+          {results.map((n, i) => (
+            <button
+              key={n.id}
+              type="button"
+              role="option"
+              aria-selected={i === active}
+              className={i === active ? "active" : ""}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(n)}
+            >
+              <NodeBadge node={n} />
+              <span className="label">{n.label}</span>
+              <span className="muted">{n.degree}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Panneau d'aperçu : la note (ou le dossier / tag), ses liens groupés par type, bouton Ouvrir. */
+function NodePanel({
+  node, links, nodes, onFocus, onOpen, onClose,
+}: {
+  node: GNode;
+  links: GLink[];
+  nodes: Map<string, GNode>;
+  onFocus: (id: string) => void;
+  onOpen: (noteId: string) => void;
+  onClose: () => void;
+}) {
+  const groups = KINDS.map((k) => ({
+    kind: k,
+    items: links
+      .filter((l) => l.kind === k)
+      .map((l) => ({ link: l, other: nodes.get(l.source === node.id ? l.target : l.source)! }))
+      .filter((x) => x.other)
+      .sort((a, b) => (b.link.weight ?? 0) - (a.link.weight ?? 0) || a.other.label.localeCompare(b.other.label)),
+  })).filter((g) => g.items.length);
+  const kindLabel = node.kind === "note" ? (node.foreign ? "Note partagée avec moi" : "Note") : node.kind === "folder" ? "Dossier" : "Tag";
+
+  return (
+    <aside className="map-panel" aria-label="Aperçu">
+      <header>
+        <div className="kind"><NodeBadge node={node} /> {kindLabel}</div>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer l'aperçu"><Icon name="close" size={18} /></button>
+      </header>
+      <h3>{node.label}</h3>
+      {node.kind === "note" && (
+        <>
+          {node.updatedAt && <p className="muted small-text">Modifiée {relative(node.updatedAt)}</p>}
+          <p className={`preview${node.preview ? "" : " muted"}`}>{node.preview || "Note vide"}</p>
+          <button type="button" className="btn primary open-btn" onClick={() => onOpen(node.id.slice(2))}>
+            <Icon name="open" size={16} /> Ouvrir la note
+          </button>
+        </>
+      )}
+      <div className="links">
+        <h4>{links.length} lien{links.length > 1 ? "s" : ""}</h4>
+        {groups.length === 0 && <p className="muted small-text">Aucun lien avec les filtres actuels.</p>}
+        {groups.map((g) => (
+          <section key={g.kind}>
+            <div className="group-title">
+              <span className={`swatch-line ${g.kind}`} style={{ "--c": LINK_COLORS[g.kind] } as React.CSSProperties} />
+              {LINK_LABELS[g.kind]} <span className="muted">{g.items.length}</span>
+            </div>
+            <ul>
+              {g.items.map(({ link, other }) => (
+                <li key={other.id}>
+                  <button type="button" onClick={() => onFocus(other.id)}>
+                    <NodeBadge node={other} />
+                    <span className="label">{other.label}</span>
+                    {link.kind === "title" && <span className="muted small-text">{link.source === node.id ? "cite" : "cité par"}</span>}
+                  </button>
+                  {link.words && link.words.length > 0 && (
+                    <div className="words">
+                      {link.words.map((w) => <span key={w}>{w}</span>)}
+                      {(link.weight ?? 0) > link.words.length && <span className="more">+{(link.weight ?? 0) - link.words.length}</span>}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </aside>
   );
 }

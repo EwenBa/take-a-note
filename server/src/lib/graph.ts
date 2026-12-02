@@ -9,7 +9,9 @@ import { listNotes, type NoteDto } from "./notes";
  *  - folder  : note → son dossier, dossier → son dossier parent
  *  - tag     : note → tag (le tag est un nœud)
  *  - title   : le titre d'une note apparaît dans le texte d'une autre (aucun titre ignoré)
- *  - keyword : deux notes partagent au moins KEYWORD_MIN mots importants (petits mots ignorés)
+ *  - keyword : deux notes partagent au moins KEYWORD_MIN mot important (petits mots ignorés) ;
+ *              weight = nombre de mots en commun, words = quelques-uns de ces mots.
+ *              Pour garder la carte lisible, chaque note garde ses KEYWORD_MAX_PER_NOTE liens les plus forts.
  */
 
 export type GraphNode = {
@@ -20,13 +22,17 @@ export type GraphNode = {
   /** Note ou dossier appartenant à quelqu'un d'autre (contour pointillé). */
   foreign?: boolean;
   degree: number;
+  /** Notes : début du texte (panneau d'aperçu), date de modification, dossier. */
+  preview?: string;
+  updatedAt?: string;
 };
 
 export type LinkKind = "folder" | "tag" | "title" | "keyword";
-export type GraphLink = { source: string; target: string; kind: LinkKind; weight?: number };
+export type GraphLink = { source: string; target: string; kind: LinkKind; weight?: number; words?: string[] };
 export type Graph = { nodes: GraphNode[]; links: GraphLink[]; total: number; limit: number };
 
-export const KEYWORD_MIN = 3;
+export const KEYWORD_MIN = 1;
+export const KEYWORD_MAX_PER_NOTE = 15;
 
 /** Petits mots ignorés pour les liens par mots-clés (comparés sans accents, en minuscules). */
 const STOPWORDS = new Set(
@@ -63,11 +69,11 @@ export function buildGraph(userId: string, limit: number): Graph {
   const nodes = new Map<string, GraphNode>();
   const links: GraphLink[] = [];
   const seen = new Set<string>();
-  const add = (source: string, target: string, kind: LinkKind, weight?: number) => {
+  const add = (source: string, target: string, kind: LinkKind, extra?: { weight: number; words: string[] }) => {
     const key = `${kind}:${source < target ? source + "|" + target : target + "|" + source}`;
     if (source === target || seen.has(key)) return;
     seen.add(key);
-    links.push(weight ? { source, target, kind, weight } : { source, target, kind });
+    links.push(extra ? { source, target, kind, ...extra } : { source, target, kind });
   };
 
   for (const n of notes) {
@@ -78,6 +84,8 @@ export function buildGraph(userId: string, limit: number): Graph {
       color: n.color,
       foreign: n.ownerId !== userId,
       degree: 0,
+      preview: n.text.slice(0, 280),
+      updatedAt: n.updatedAt,
     });
   }
 
@@ -122,15 +130,35 @@ export function buildGraph(userId: string, limit: number): Graph {
 
   // --- Mots-clés en commun ---
   const kw = notes.map((n: NoteDto) => keywords(`${n.title} ${n.text}`));
+  type Cand = { i: number; j: number; words: string[] };
+  const cands: Cand[] = [];
   for (let i = 0; i < notes.length; i++) {
     if (kw[i].size < KEYWORD_MIN) continue;
     for (let j = i + 1; j < notes.length; j++) {
       if (kw[j].size < KEYWORD_MIN) continue;
       const [small, big] = kw[i].size <= kw[j].size ? [kw[i], kw[j]] : [kw[j], kw[i]];
-      let common = 0;
-      for (const w of small) if (big.has(w)) common++;
-      if (common >= KEYWORD_MIN) add(`n:${notes[i].id}`, `n:${notes[j].id}`, "keyword", common);
+      const words: string[] = [];
+      for (const w of small) if (big.has(w)) words.push(w);
+      if (words.length >= KEYWORD_MIN) cands.push({ i, j, words });
     }
+  }
+  // Chaque note garde ses liens les plus forts ; un lien est gardé s'il est dans le haut du classement d'une des deux notes.
+  const perNote = new Map<number, Cand[]>();
+  for (const c of cands) {
+    for (const k of [c.i, c.j]) {
+      if (!perNote.has(k)) perNote.set(k, []);
+      perNote.get(k)!.push(c);
+    }
+  }
+  const keep = new Set<Cand>();
+  for (const list of perNote.values()) {
+    list.sort((a, b) => b.words.length - a.words.length);
+    for (const c of list.slice(0, KEYWORD_MAX_PER_NOTE)) keep.add(c);
+  }
+  for (const c of cands) {
+    if (!keep.has(c)) continue;
+    const words = c.words.sort((a, b) => b.length - a.length).slice(0, 6);
+    add(`n:${notes[c.i].id}`, `n:${notes[c.j].id}`, "keyword", { weight: c.words.length, words });
   }
 
   for (const l of links) {

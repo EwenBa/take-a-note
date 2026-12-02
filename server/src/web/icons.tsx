@@ -37,6 +37,10 @@ const PATHS: Record<string, string> = {
   back: "M15 5l-7 7 7 7",
   restore: "M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  minus: "M5 12h14",
+  fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  open: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+  shuffle: "M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4",
   map: "M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7.6 6l8.6 1.4M6.5 7l2 10M17.6 9l1 7M11 19h6",
 };
 

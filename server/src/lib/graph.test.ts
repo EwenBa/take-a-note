@@ -45,6 +45,16 @@ describe("carte des liens", () => {
     expect(has(g, "title", `n:${b.id}`, `n:${a.id}`)).toBe(true);
     expect(has(g, "keyword", `n:${a.id}`, `n:${c.id}`)).toBe(true);
     expect(has(g, "keyword", `n:${b.id}`, `n:${c.id}`)).toBe(false);
+    expect(g.links.find((l) => l.kind === "keyword" && [l.source, l.target].sort().join() === [`n:${a.id}`, `n:${c.id}`].sort().join())?.weight).toBe(4);
+  });
+
+  it("un seul mot en commun suffit (ex. « stats »)", async () => {
+    const me = await setupFirstAdmin({ username: "ewen", password: "motdepasse1" });
+    const a = createNote(me.id, { title: "Valorant", html: "<p>Mes stats de la saison</p>" });
+    const b = createNote(me.id, { title: "Serveur", html: "<p>Les stats du CPU</p>" });
+    const g = buildGraph(me.id, 500);
+    expect(has(g, "keyword", `n:${a.id}`, `n:${b.id}`)).toBe(true);
+    expect(g.links.find((l) => l.kind === "keyword")?.words).toEqual(["stats"]);
   });
 
   it("notes partagées visibles et marquées, notes privées des autres absentes, limite", async () => {

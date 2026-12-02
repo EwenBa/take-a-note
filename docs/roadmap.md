@@ -21,7 +21,7 @@ Le MVP complet du cahier des charges v1.0 a été développé d'un bloc sur la b
 | Widget « Dernière note » | Ma dernière note modifiée (web ou téléphone), comme le widget Note ; si elle est supprimée, la précédente | Fait — **à tester sur téléphone** |
 | Animations subtiles | Web : fondus / glissements 150–250 ms (cartes, éditeur, dialogues, toasts). Appli : transitions entre écrans, cartes animées. Coupées par « réduire les animations » | Fait |
 | Surbrillance | Mot recherché surligné dans le titre et l'aperçu des cartes (web + appli), sans tenir compte des accents | Fait |
-| Carte des liens (web) | Bouton « Carte » : dossiers, tags, titres cités, mots en commun (≥ 3, petits mots ignorés) ; survol = voisins, clic = ouvre, filtres ; limite réglable (500 par défaut) | Fait |
+| Carte des liens (web) | Bouton « Carte » : dossiers, tags, titres cités, mots en commun (1 mot suffit, petits mots ignorés) ; recherche, panneau d'aperçu, zoom, nœuds déplaçables, filtres ; limite réglable (500 par défaut) | Fait |
 
 ## À valider par Ewen
 
